@@ -14,6 +14,8 @@ import { ShadowHost } from './ShadowHost.js';
 import { startAutoDiscovery } from './AutoDiscovery.js';
 import {
   captureScreenshot,
+  isScreenCaptureSupported,
+  prepareScreenCapture,
   releaseScreenCapture,
   resolveTargetElement,
 } from '../utils/screenshot.js';
@@ -42,6 +44,7 @@ export function FeedbackProvider({
   screenshot = false,
   screenshotCursor = false,
   mask,
+  captureUi = 'simple',
   collectContact = false,
   fields = [],
   position = 'bottom-right',
@@ -227,6 +230,39 @@ export function FeedbackProvider({
     }
   }, [selectionMode, confirmSelection, beginSession]);
 
+  // ── Timer: countdown, then a whole-viewport capture without another click ──
+  const [timerSeconds, setTimerSeconds] = useState(3);
+  const [countdown, setCountdown] = useState(0);
+  // Where cancelling the countdown leads back to.
+  const timerOrigin = useRef<'idle' | 'selecting' | 'form'>('selecting');
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+
+  const startTimer = useCallback(async () => {
+    const from = phaseRef.current;
+    if (from === 'countdown' || from === 'capturing') return;
+    timerOrigin.current = from === 'idle' ? 'idle' : from === 'form' ? 'form' : 'selecting';
+    if (from === 'idle') beginSession();
+    // The capture at the end of the countdown has no user activation: ask for
+    // the screen share now, while the click still counts. Denied → DOM render.
+    if (pixelPerfect && isScreenCaptureSupported()) {
+      await prepareScreenCapture(screenshotCursor).catch(() => undefined);
+    }
+    setSelectedZone(null);
+    setCountdown(timerSeconds);
+    setPhase('countdown');
+  }, [beginSession, pixelPerfect, screenshotCursor, timerSeconds]);
+
+  useEffect(() => {
+    if (phase !== 'countdown') return;
+    if (countdown <= 0) {
+      void confirmSelection(null);
+      return;
+    }
+    const t = setTimeout(() => setCountdown((n) => n - 1), 1000);
+    return () => clearTimeout(t);
+  }, [phase, countdown, confirmSelection]);
+
   // "Weiteres Bild": keep the draft + collected screenshots, go capture another.
   const addAnotherScreenshot = useCallback(() => {
     if (selectionMode === 'none') {
@@ -278,6 +314,31 @@ export function FeedbackProvider({
     else closeWidget();
   }, [draftDirty, closeWidget]);
 
+  const cancelCountdown = useCallback(() => {
+    if (timerOrigin.current === 'idle') closeWidget();
+    else setPhase(timerOrigin.current);
+  }, [closeWidget]);
+
+  // Expert shortcuts: work without a click, so a menu opened on the page stays
+  // open. Alt+Shift+S captures the viewport now, Alt+Shift+T starts the timer.
+  useEffect(() => {
+    if (!screenshot || captureUi !== 'expert') return;
+    if (phase !== 'idle' && phase !== 'selecting') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey) return;
+      if (e.code === 'KeyS') {
+        if (phase === 'idle') beginSession();
+        void confirmSelection(null);
+      } else if (e.code === 'KeyT') {
+        void startTimer();
+      } else return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [screenshot, captureUi, phase, beginSession, confirmSelection, startTimer]);
+
   const resolvedMessages = useMemo(() => resolveMessages(locale, messages), [locale, messages]);
   const dark = isDarkTheme(theme);
   const resolvedColors = useMemo(
@@ -310,6 +371,7 @@ export function FeedbackProvider({
       types: resolvedTypes,
       retry,
       selectionMode,
+      captureUi,
       screenshot,
       fields: resolvedFields,
       position,
@@ -333,6 +395,7 @@ export function FeedbackProvider({
       resolvedTypes,
       retry,
       selectionMode,
+      captureUi,
       screenshot,
       resolvedFields,
       position,
@@ -369,6 +432,11 @@ export function FeedbackProvider({
       pageUrl,
       pixelPerfect,
       setPixelPerfect,
+      startTimer: () => void startTimer(),
+      cancelCountdown,
+      countdown: phase === 'countdown' ? countdown : 0,
+      timerSeconds,
+      setTimerSeconds,
       draftType,
       setDraftType,
       draftTitle,
@@ -399,6 +467,10 @@ export function FeedbackProvider({
       selectedZone,
       pageUrl,
       pixelPerfect,
+      startTimer,
+      cancelCountdown,
+      countdown,
+      timerSeconds,
       draftType,
       draftTitle,
       draftDescription,

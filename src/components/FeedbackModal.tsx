@@ -38,6 +38,8 @@ export function FeedbackModal() {
     addAnotherScreenshot,
     addScreenshot,
     diagnostics,
+    startTimer,
+    timerSeconds,
   } = useFeedbackContext();
   const [includeDiagnostics, setIncludeDiagnostics] = useState(true);
 
@@ -368,6 +370,14 @@ export function FeedbackModal() {
                         style={styles.secondaryBtn}
                       >
                         {m.form.addScreenshot}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={startTimer}
+                        title={format(m.selection.timerHelp, { s: timerSeconds })}
+                        style={styles.secondaryBtn}
+                      >
+                        {format(m.selection.timer, { s: timerSeconds })}
                       </button>
                     </div>
                   </div>

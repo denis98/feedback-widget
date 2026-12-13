@@ -141,7 +141,10 @@ export interface ZoneRegistration {
   meta?: Record<string, unknown>;
 }
 
-export type WidgetPhase = 'idle' | 'selecting' | 'capturing' | 'form';
+export type WidgetPhase = 'idle' | 'selecting' | 'countdown' | 'capturing' | 'form';
+
+/** How much capture UI the selection bar shows. */
+export type CaptureUi = 'simple' | 'expert';
 
 export interface TriggerRenderProps {
   open: () => void;
@@ -165,6 +168,14 @@ export interface FeedbackProviderConfig {
    * to `[data-feedback-mask]` and password inputs (always masked).
    */
   mask?: string[];
+  /**
+   * Capture controls in the selection bar. `simple` (default): a "With timer"
+   * button with a short explanation, fixed 3 s countdown. `expert`: compact
+   * buttons, selectable countdown (3/5/10 s) and keyboard shortcuts that work
+   * without a click, so open menus stay open: Alt+Shift+S (screenshot now),
+   * Alt+Shift+T (timer). Only used with `screenshot`.
+   */
+  captureUi?: CaptureUi;
   /**
    * Show optional name + email fields in the form so anonymous submitters can
    * leave contact details (to be thanked / followed up by email). Prefilled
@@ -256,6 +267,7 @@ export interface ResolvedConfig {
   types: Required<FeedbackTypeOption>[];
   retry: Partial<RetryConfig> | undefined;
   selectionMode: SelectionMode;
+  captureUi: CaptureUi;
   screenshot: boolean;
   fields: FeedbackField[];
   position: Position;
@@ -312,6 +324,18 @@ export interface FeedbackContextValue {
   /** Capture via the Screen Capture API (exact, one permission prompt) instead of the DOM render. */
   pixelPerfect: boolean;
   setPixelPerfect: (on: boolean) => void;
+  /**
+   * Start a countdown, then capture the whole viewport without another click,
+   * so menus or tooltips that close on click can be opened meanwhile.
+   */
+  startTimer: () => void;
+  /** Stop the countdown and go back to where it was started. */
+  cancelCountdown: () => void;
+  /** Seconds left in the countdown (0 when none runs). */
+  countdown: number;
+  /** Countdown length in seconds. */
+  timerSeconds: number;
+  setTimerSeconds: (s: number) => void;
 
   // ── Draft (lifted here so it survives the modal unmounting during capture
   //    and SPA page navigation between captures) ──

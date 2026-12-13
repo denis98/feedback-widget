@@ -162,6 +162,60 @@ export const Screenshots: Story = {
 };
 
 // ---------------------------------------------------------------------------
+// Timer: capture a menu that closes on click
+// ---------------------------------------------------------------------------
+function MenuDemo() {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <div style={{ padding: '40px', position: 'relative' }}>
+      <h2>Timer</h2>
+      <p>Start “Mit Timer”, then open the menu before the countdown ends.</p>
+      <button onClick={() => setOpen((o) => !o)} onBlur={() => setOpen(false)}>
+        Actions ▾
+      </button>
+      {open && (
+        <ul
+          style={{
+            position: 'absolute',
+            margin: 0,
+            padding: '6px 0',
+            listStyle: 'none',
+            background: '#fff',
+            boxShadow: '0 6px 20px rgba(0,0,0,.2)',
+            borderRadius: 8,
+          }}
+        >
+          <li style={{ padding: '6px 14px' }}>Duplicate</li>
+          <li style={{ padding: '6px 14px' }}>Export as PDF</li>
+          <li style={{ padding: '6px 14px', color: '#c00' }}>Delete</li>
+        </ul>
+      )}
+      <p style={{ marginTop: 160 }}>
+        Password (masked): <input type="password" defaultValue="secret" />
+      </p>
+    </div>
+  );
+}
+
+export const Timer: Story = {
+  name: 'Timer (simple)',
+  render: () => (
+    <FeedbackProvider webhookUrl={ECHO_URL} screenshot={true} locale="de">
+      <MenuDemo />
+    </FeedbackProvider>
+  ),
+};
+
+export const TimerExpert: Story = {
+  name: 'Timer (expert: ⌥⇧S / ⌥⇧T)',
+  render: () => (
+    <FeedbackProvider webhookUrl={ECHO_URL} screenshot={true} locale="de" captureUi="expert">
+      <MenuDemo />
+    </FeedbackProvider>
+  ),
+};
+
+// ---------------------------------------------------------------------------
 // Webhook Error + Retry
 // ---------------------------------------------------------------------------
 export const WebhookError: Story = {
