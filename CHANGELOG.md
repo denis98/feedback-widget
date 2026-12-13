@@ -3,7 +3,7 @@
 All notable changes to this project are documented here. This project adheres
 to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.6.0] - 2026-12-13
 
 ### Removed (breaking)
 - `zod` dependency. The exports `webhookPayloadSchema`, `webhookResponseSchema`,
@@ -49,6 +49,10 @@ to [Semantic Versioning](https://semver.org/).
   to upload, plus "Bild hochladen" / "Weiteres Bild" buttons); with images a
   "+" tile after the thumbnails opens the file picker. The separate "Bild
   hochladen" link above the thumbnails is gone.
+- Add images from other sources to the open form: paste (Ctrl+V / ⌘V), drag &
+  drop, or the file picker. They are converted to PNG and downscaled to
+  2560 px on the longest edge. New context method `addScreenshot`, messages
+  `form.imageHint`, `form.uploadImage`, `form.dropHere`, `form.imageRejected`.
 
 ### Changed
 - The widget now lives in a shadow root: page CSS no longer reaches it, and
@@ -56,7 +60,6 @@ to [Semantic Versioning](https://semver.org/).
 - `WebhookPayload` has a new `diagnostics` array (empty when off).
 - Keyboard focus on the floating button moves into the type buttons instead
   of getting lost when the button is swapped for them.
-
 - Emojis are gone from the widget UI (trigger, selection bar, form, annotator,
   type buttons). Type icons are opt-in via `icon`.
 - The feedback dialog (with screenshots enabled) is now wide: the selected
@@ -82,16 +85,43 @@ to [Semantic Versioning](https://semver.org/).
 - Active tool and type buttons kept a broken background after being
   deselected (shorthand/longhand style mix).
 - The "capturing…" bar no longer ends up in the screenshot.
+
+## [0.5.1] - 2026-10-04
+
+### Fixed
 - DOM-render screenshot fallback (Safari/Firefox, or Screen Capture denied) now
   keeps the scroll offsets of nested scroll containers and the document, so the
   image matches what is on screen. `fixed`/`sticky` children are not shifted.
 
+## [0.5.0] - 2026-06-08
+
 ### Added
-- Add images from other sources to the open form: paste (Ctrl+V / ⌘V), drag &
-  drop, or the “Bild hochladen” file picker. They are converted to PNG and
-  downscaled to 2560 px on the longest edge. New context method
-  `addScreenshot`, messages `form.imageHint`, `form.uploadImage`,
-  `form.dropHere`, `form.imageRejected`.
+- Name and email of the submitter (from the `user` prop or `mapTo` fields) are
+  appended to the description as plain lines, like the page URL.
+
+## [0.4.0] - 2026-06-08
+
+### Added
+- `hidden` on form fields: a field with a `defaultValue` is submitted
+  (`mapTo` → `payload.user`, else `payload.custom`) but renders no input and
+  skips validation.
+
+## [0.3.0] - 2026-06-08
+
+### Added
+- The floating trigger expands on hover into one button per feedback type;
+  picking one preselects that type.
+- i18n: typed `Messages` dictionary with built-in `en`/`de` packs, a `messages`
+  override prop (deep-merged), and the `resolveMessages` / `format` helpers.
+- `showType` / `showUrl` hide the type selector and page URL in the form (the
+  data is still sent).
+
+## [0.2.0] - 2026-06-08
+
+### Added
+- The affected page URL is captured when the widget opens (robust to SPA
+  navigation), shown in the form, appended to the description and kept in
+  `context.url`.
 - Pixel-perfect screenshots via the Screen Capture API, cropped to the
   selected element or a freely drawn region (`computeCropRect`).
 - Free region selection (rubber-band drag) in addition to single-element clicks
