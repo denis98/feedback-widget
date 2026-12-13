@@ -467,8 +467,12 @@ function ReportButton() {
   const { phase, openWidget, startTimer } = useFeedbackContext();
   return (
     <>
-      <button disabled={phase !== 'idle'} onClick={openWidget}>Feedback</button>
-      <button disabled={phase !== 'idle'} onClick={startTimer}>Feedback with timer</button>
+      <button disabled={phase !== 'idle'} onClick={openWidget}>
+        Feedback
+      </button>
+      <button disabled={phase !== 'idle'} onClick={startTimer}>
+        Feedback with timer
+      </button>
     </>
   );
 }
@@ -481,35 +485,35 @@ function ReportButton() {
 **Flow.** `phase` is `'idle'` → `'selecting'` → (`'countdown'`) →
 `'capturing'` → `'form'`, and back to `'idle'` on close.
 
-| Field                                  | What it does                                                                                                                                          |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `phase`                                | `'idle' \| 'selecting' \| 'countdown' \| 'capturing' \| 'form'`                                                                                       |
-| `openWidget()`                         | Starts selection, or opens the form directly with `selectionMode="none"`.                                                                             |
-| `confirmSelection(zone?, clip?)`       | Captures (if screenshots are on) and opens the form. `zone` is a `ZoneInfo`; `clip` (`{ x, y, width, height }`, CSS px in the viewport) captures a free region instead. Without `zone` the current `selectedZone` is used; with neither, the whole viewport. |
-| `skipSelection()`                      | Opens the form without a screenshot.                                                                                                                  |
-| `addAnotherScreenshot()`               | Back to selection; the draft is kept.                                                                                                                 |
-| `cancelSelection()`                    | Leaves selection without capturing: back to the form if a draft exists, otherwise closes.                                                             |
-| `startTimer()`                         | Counts down `timerSeconds`, then captures the whole viewport. Call it from a click: with `pixelPerfect` the screen share is asked for first.           |
-| `cancelCountdown()`                    | Stops the countdown and goes back to where it started.                                                                                                |
-| `countdown`                            | Seconds left; `0` when no countdown runs.                                                                                                             |
-| `timerSeconds`, `setTimerSeconds(s)`   | Countdown length.                                                                                                                                     |
-| `pixelPerfect`, `setPixelPerfect(on)`  | Capture with the Screen Capture API instead of the DOM render (see [Screenshots](#screenshots)).                                                      |
-| `closeWidget()`                        | Closes and throws the draft away, without asking.                                                                                                     |
-| `draftDirty`                           | `true` when closing would lose text or images; ask before `closeWidget()`.                                                                            |
-| `draftType` / `setDraftType`           | Selected feedback type id.                                                                                                                            |
-| `draftTitle` / `setDraftTitle`         | Title field.                                                                                                                                          |
-| `draftDescription` / `setDraftDescription` | Description field.                                                                                                                                |
-| `fieldValues`, `setFieldValue(name, value)` | Values of the [form fields](#form-fields), keyed by `name`.                                                                                      |
-| `screenshots`                          | Collected images as PNG data URLs.                                                                                                                    |
-| `addScreenshot(dataUrl)`               | Appends an image.                                                                                                                                     |
-| `updateScreenshotAt(i, dataUrl)`       | Replaces an image (e.g. after editing).                                                                                                               |
-| `removeScreenshotAt(i)`                | Removes an image.                                                                                                                                     |
-| `selectedZone`, `setSelectedZone(z)`   | Zone the feedback is about, or `null`.                                                                                                                |
-| `pageUrl`                              | Page URL taken when the widget opened; survives SPA navigation.                                                                                       |
-| `diagnostics`                          | Diagnostic entries taken when the widget opened (see [Diagnostics](#diagnostics)).                                                                    |
-| `zones`                                | `Map` of registered zones by id.                                                                                                                      |
-| `registerZone(zone)`, `unregisterZone(id)` | What `<FeedbackZone>` and auto-discovery use; register zones by hand only for elements neither covers.                                         |
-| `config`                               | The provider's props with defaults applied.                                                                                                           |
+| Field                                       | What it does                                                                                                                                                                                                                                                 |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `phase`                                     | `'idle' \| 'selecting' \| 'countdown' \| 'capturing' \| 'form'`                                                                                                                                                                                              |
+| `openWidget()`                              | Starts selection, or opens the form directly with `selectionMode="none"`.                                                                                                                                                                                    |
+| `confirmSelection(zone?, clip?)`            | Captures (if screenshots are on) and opens the form. `zone` is a `ZoneInfo`; `clip` (`{ x, y, width, height }`, CSS px in the viewport) captures a free region instead. Without `zone` the current `selectedZone` is used; with neither, the whole viewport. |
+| `skipSelection()`                           | Opens the form without a screenshot.                                                                                                                                                                                                                         |
+| `addAnotherScreenshot()`                    | Back to selection; the draft is kept.                                                                                                                                                                                                                        |
+| `cancelSelection()`                         | Leaves selection without capturing: back to the form if a draft exists, otherwise closes.                                                                                                                                                                    |
+| `startTimer()`                              | Counts down `timerSeconds`, then captures the whole viewport. Call it from a click: with `pixelPerfect` the screen share is asked for first.                                                                                                                 |
+| `cancelCountdown()`                         | Stops the countdown and goes back to where it started.                                                                                                                                                                                                       |
+| `countdown`                                 | Seconds left; `0` when no countdown runs.                                                                                                                                                                                                                    |
+| `timerSeconds`, `setTimerSeconds(s)`        | Countdown length.                                                                                                                                                                                                                                            |
+| `pixelPerfect`, `setPixelPerfect(on)`       | Capture with the Screen Capture API instead of the DOM render (see [Screenshots](#screenshots)).                                                                                                                                                             |
+| `closeWidget()`                             | Closes and throws the draft away, without asking.                                                                                                                                                                                                            |
+| `draftDirty`                                | `true` when closing would lose text or images; ask before `closeWidget()`.                                                                                                                                                                                   |
+| `draftType` / `setDraftType`                | Selected feedback type id.                                                                                                                                                                                                                                   |
+| `draftTitle` / `setDraftTitle`              | Title field.                                                                                                                                                                                                                                                 |
+| `draftDescription` / `setDraftDescription`  | Description field.                                                                                                                                                                                                                                           |
+| `fieldValues`, `setFieldValue(name, value)` | Values of the [form fields](#form-fields), keyed by `name`.                                                                                                                                                                                                  |
+| `screenshots`                               | Collected images as PNG data URLs.                                                                                                                                                                                                                           |
+| `addScreenshot(dataUrl)`                    | Appends an image.                                                                                                                                                                                                                                            |
+| `updateScreenshotAt(i, dataUrl)`            | Replaces an image (e.g. after editing).                                                                                                                                                                                                                      |
+| `removeScreenshotAt(i)`                     | Removes an image.                                                                                                                                                                                                                                            |
+| `selectedZone`, `setSelectedZone(z)`        | Zone the feedback is about, or `null`.                                                                                                                                                                                                                       |
+| `pageUrl`                                   | Page URL taken when the widget opened; survives SPA navigation.                                                                                                                                                                                              |
+| `diagnostics`                               | Diagnostic entries taken when the widget opened (see [Diagnostics](#diagnostics)).                                                                                                                                                                           |
+| `zones`                                     | `Map` of registered zones by id.                                                                                                                                                                                                                             |
+| `registerZone(zone)`, `unregisterZone(id)`  | What `<FeedbackZone>` and auto-discovery use; register zones by hand only for elements neither covers.                                                                                                                                                       |
+| `config`                                    | The provider's props with defaults applied.                                                                                                                                                                                                                  |
 
 The draft lives in the provider, so it survives the dialog closing for a
 capture and navigation between captures.
@@ -520,13 +524,13 @@ capture and navigation between captures.
 captureScreenshot(options?: ScreenshotOptions): Promise<string> // PNG data URL
 ```
 
-| Option         | Default | What it does                                                                                       |
-| -------------- | ------- | -------------------------------------------------------------------------------------------------- |
-| `targetEl`     | –       | Capture this element (scrolled into view first) instead of the viewport.                           |
-| `clip`         | –       | Capture this rectangle (CSS px in the viewport); wins over `targetEl`.                             |
+| Option         | Default | What it does                                                                                                  |
+| -------------- | ------- | ------------------------------------------------------------------------------------------------------------- |
+| `targetEl`     | –       | Capture this element (scrolled into view first) instead of the viewport.                                      |
+| `clip`         | –       | Capture this rectangle (CSS px in the viewport); wins over `targetEl`.                                        |
 | `pixelPerfect` | `false` | Use the Screen Capture API. Needs a user gesture; falls back to the DOM render if it fails or is unsupported. |
-| `cursor`       | `false` | Keep the mouse pointer in the image (matters with `pixelPerfect`; the DOM render draws none).      |
-| `mask`         | `[]`    | Extra selectors to black out, on top of `[data-feedback-mask]` and password inputs.                |
+| `cursor`       | `false` | Keep the mouse pointer in the image (matters with `pixelPerfect`; the DOM render draws none).                 |
+| `mask`         | `[]`    | Extra selectors to black out, on top of `[data-feedback-mask]` and password inputs.                           |
 
 The widget's own UI is hidden during the capture. Related:
 
