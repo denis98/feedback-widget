@@ -74,7 +74,7 @@ export function App() {
 
 The provider renders a floating trigger button and the feedback modal. Pass a
 custom `trigger` render-prop to replace the button, or `trigger={null}` to drive
-the widget yourself via `useFeedbackContext()`.
+the widget yourself via [`useFeedbackContext()`](#usefeedbackcontext).
 
 ### Without React
 
@@ -451,6 +451,126 @@ Return a `WebhookResponse` (`{ ticketId?, ticketUrl?, message? }`) to show a
 confirmation linking to the created ticket. Set `secret` to sign the body
 (`X-Feedback-Signature`, HMAC-SHA256). `formatters` (`toMarkdown`,
 `toPlainText`, `toHTML`) help render the payload server-side.
+
+## API reference
+
+For your own trigger or UI, and for code that sends or captures outside the
+widget. Everything here is exported from the package root.
+
+### useFeedbackContext
+
+Inside a `<FeedbackProvider>` this returns the widget's state and actions.
+Outside one it throws.
+
+```tsx
+function ReportButton() {
+  const { phase, openWidget, startTimer } = useFeedbackContext();
+  return (
+    <>
+      <button disabled={phase !== 'idle'} onClick={openWidget}>Feedback</button>
+      <button disabled={phase !== 'idle'} onClick={startTimer}>Feedback with timer</button>
+    </>
+  );
+}
+
+<FeedbackProvider webhookUrl="/api/feedback" trigger={null}>
+  <ReportButton />
+</FeedbackProvider>;
+```
+
+**Flow.** `phase` is `'idle'` → `'selecting'` → (`'countdown'`) →
+`'capturing'` → `'form'`, and back to `'idle'` on close.
+
+| Field                                  | What it does                                                                                                                                          |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `phase`                                | `'idle' \| 'selecting' \| 'countdown' \| 'capturing' \| 'form'`                                                                                       |
+| `openWidget()`                         | Starts selection, or opens the form directly with `selectionMode="none"`.                                                                             |
+| `confirmSelection(zone?, clip?)`       | Captures (if screenshots are on) and opens the form. `zone` is a `ZoneInfo`; `clip` (`{ x, y, width, height }`, CSS px in the viewport) captures a free region instead. Without `zone` the current `selectedZone` is used; with neither, the whole viewport. |
+| `skipSelection()`                      | Opens the form without a screenshot.                                                                                                                  |
+| `addAnotherScreenshot()`               | Back to selection; the draft is kept.                                                                                                                 |
+| `cancelSelection()`                    | Leaves selection without capturing: back to the form if a draft exists, otherwise closes.                                                             |
+| `startTimer()`                         | Counts down `timerSeconds`, then captures the whole viewport. Call it from a click: with `pixelPerfect` the screen share is asked for first.           |
+| `cancelCountdown()`                    | Stops the countdown and goes back to where it started.                                                                                                |
+| `countdown`                            | Seconds left; `0` when no countdown runs.                                                                                                             |
+| `timerSeconds`, `setTimerSeconds(s)`   | Countdown length.                                                                                                                                     |
+| `pixelPerfect`, `setPixelPerfect(on)`  | Capture with the Screen Capture API instead of the DOM render (see [Screenshots](#screenshots)).                                                      |
+| `closeWidget()`                        | Closes and throws the draft away, without asking.                                                                                                     |
+| `draftDirty`                           | `true` when closing would lose text or images; ask before `closeWidget()`.                                                                            |
+| `draftType` / `setDraftType`           | Selected feedback type id.                                                                                                                            |
+| `draftTitle` / `setDraftTitle`         | Title field.                                                                                                                                          |
+| `draftDescription` / `setDraftDescription` | Description field.                                                                                                                                |
+| `fieldValues`, `setFieldValue(name, value)` | Values of the [form fields](#form-fields), keyed by `name`.                                                                                      |
+| `screenshots`                          | Collected images as PNG data URLs.                                                                                                                    |
+| `addScreenshot(dataUrl)`               | Appends an image.                                                                                                                                     |
+| `updateScreenshotAt(i, dataUrl)`       | Replaces an image (e.g. after editing).                                                                                                               |
+| `removeScreenshotAt(i)`                | Removes an image.                                                                                                                                     |
+| `selectedZone`, `setSelectedZone(z)`   | Zone the feedback is about, or `null`.                                                                                                                |
+| `pageUrl`                              | Page URL taken when the widget opened; survives SPA navigation.                                                                                       |
+| `diagnostics`                          | Diagnostic entries taken when the widget opened (see [Diagnostics](#diagnostics)).                                                                    |
+| `zones`                                | `Map` of registered zones by id.                                                                                                                      |
+| `registerZone(zone)`, `unregisterZone(id)` | What `<FeedbackZone>` and auto-discovery use; register zones by hand only for elements neither covers.                                         |
+| `config`                               | The provider's props with defaults applied.                                                                                                           |
+
+The draft lives in the provider, so it survives the dialog closing for a
+capture and navigation between captures.
+
+### Screenshots
+
+```ts
+captureScreenshot(options?: ScreenshotOptions): Promise<string> // PNG data URL
+```
+
+| Option         | Default | What it does                                                                                       |
+| -------------- | ------- | -------------------------------------------------------------------------------------------------- |
+| `targetEl`     | –       | Capture this element (scrolled into view first) instead of the viewport.                           |
+| `clip`         | –       | Capture this rectangle (CSS px in the viewport); wins over `targetEl`.                             |
+| `pixelPerfect` | `false` | Use the Screen Capture API. Needs a user gesture; falls back to the DOM render if it fails or is unsupported. |
+| `cursor`       | `false` | Keep the mouse pointer in the image (matters with `pixelPerfect`; the DOM render draws none).      |
+| `mask`         | `[]`    | Extra selectors to black out, on top of `[data-feedback-mask]` and password inputs.                |
+
+The widget's own UI is hidden during the capture. Related:
+
+- `isScreenCaptureSupported()` — whether the browser offers the Screen Capture API.
+- `releaseScreenCapture()` — ends a screen share kept open between shots (the
+  browser's sharing indicator goes away). The widget calls it on close; call it
+  yourself if you used `pixelPerfect` outside the widget.
+- `resolveTargetElement(zoneId, cssPath, zones)` — finds the element for a
+  `ZoneInfo`: registered zone, then `[data-feedback-zone]`, then the CSS path.
+  Returns `undefined` if none is in the page.
+- `getCssPath(element)` — a selector path for an element, e.g.
+  `main > .card-list > .card:nth-child(3)`; what `ZoneInfo.cssPath` holds.
+
+### Sending
+
+```ts
+buildPayload(input: BuildPayloadInput): WebhookPayload
+submitWithRetry(payload, webhookUrl, retry?, fetchFn?, secret?): Promise<WebhookResponse>
+```
+
+`buildPayload` assembles a [`WebhookPayload`](#webhook-payload) from `type`,
+`title`, `description`, `projectId`, `user`, `custom` and optionally `zone`,
+`screenshots`, `diagnostics` and `url` (default: the current URL). It adds the
+id, browser context and the `Name:`/`Email:`/`Page:` lines.
+
+`submitWithRetry` POSTs the payload as JSON. 5xx, 429 and network errors are
+retried (`retry` defaults: `maxRetries: 3`, `baseDelay: 1000`,
+`backoffFactor: 2`, `maxDelay: 10000` ms); with `secret` the body is signed
+(`X-Feedback-Signature`). It resolves to the response's `ticketId`,
+`ticketUrl` (http/https only) and `message`, or `{}`. It throws a
+`WebhookError` with `status` and `retryable`: `retryable: false` for a 4xx,
+`true` once the retries are used up. It does not use the offline queue.
+
+### Other
+
+- `startAutoDiscovery(root, register, unregister)` — registers every
+  `[data-feedback-zone]` element (with `data-feedback-label`, optional
+  `data-feedback-meta` JSON) under `root` and keeps watching for changes.
+  Returns a stop function. The provider runs it already with
+  `autoDiscovery`; use it only for a root it does not cover.
+- `getDiagnostics()` — see [Diagnostics](#diagnostics).
+- `resolveMessages(locale, overrides?)`, `format(template, vars)`,
+  `builtinMessages` — see [Localization](#localization).
+- `mountFeedbackWidget(...)` — see [Without React](#without-react).
 
 ## Development
 
