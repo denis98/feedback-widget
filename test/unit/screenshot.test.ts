@@ -1,7 +1,8 @@
-import { describe, it, test, expect } from 'vitest';
+import { afterEach, describe, it, test, expect } from 'vitest';
 import {
   applyScrollOffset,
   collectMaskRects,
+  subtractRects,
   maskRectsInCrop,
   computeCropRect,
   fitWithin,
@@ -210,5 +211,69 @@ describe('collectMaskRects', () => {
       Range.prototype.getBoundingClientRect = orig;
       document.body.innerHTML = '';
     }
+  });
+});
+
+describe('subtractRects', () => {
+  const r = { x: 0, y: 0, width: 100, height: 40 };
+  test('keeps the rect when nothing overlaps', () => {
+    expect(subtractRects(r, [{ x: 200, y: 0, width: 10, height: 10 }])).toEqual([r]);
+  });
+  test('drops the rect when fully covered', () => {
+    expect(subtractRects(r, [{ x: -5, y: -5, width: 200, height: 100 }])).toEqual([]);
+  });
+  test('leaves the uncovered parts, without overlap and with the same area', () => {
+    const parts = subtractRects(r, [{ x: 60, y: 10, width: 100, height: 100 }]);
+    expect(parts).toEqual([
+      { x: 0, y: 0, width: 100, height: 10 },
+      { x: 0, y: 10, width: 60, height: 30 },
+    ]);
+  });
+});
+
+describe('collectMaskRects with something painted on top', () => {
+  const box = (left: number, top: number, width: number, height: number) =>
+    ({ left, top, width, height, right: left + width, bottom: top + height }) as DOMRect;
+
+  function setup(menuStyle: string, menuHitFirst = true, fieldHit = true) {
+    document.body.innerHTML = `
+      <input type="password" id="pw" />
+      <div id="menu" style="${menuStyle}"></div>`;
+    const pw = document.getElementById('pw')!;
+    const menu = document.getElementById('menu')!;
+    pw.getBoundingClientRect = () => box(0, 0, 200, 40);
+    // The menu covers the right half of the field.
+    menu.getBoundingClientRect = () => box(100, -100, 300, 300);
+    document.elementsFromPoint = (x: number) => {
+      const stack: Element[] = [];
+      if (x >= 100 && menuHitFirst) stack.push(menu);
+      if (fieldHit) stack.push(pw);
+      return [...stack, document.body, document.documentElement];
+    };
+  }
+  afterEach(() => {
+    // @ts-expect-error jsdom has no elementsFromPoint; remove the stub again
+    delete document.elementsFromPoint;
+    document.body.innerHTML = '';
+  });
+
+  test('an opaque menu above the field is not blacked out', () => {
+    setup('background-color: rgb(255, 255, 255)');
+    expect(collectMaskRects()).toEqual([{ x: 0, y: 0, width: 100, height: 40 }]);
+  });
+
+  test('a translucent menu keeps the whole field masked', () => {
+    setup('background-color: rgba(255, 255, 255, 0.9)');
+    expect(collectMaskRects()).toEqual([{ x: 0, y: 0, width: 200, height: 40 }]);
+  });
+
+  test('an element not proven to be above the field keeps it masked', () => {
+    setup('background-color: rgb(255, 255, 255)', true, false);
+    expect(collectMaskRects()).toEqual([{ x: 0, y: 0, width: 200, height: 40 }]);
+  });
+
+  test('rounded corners shrink the uncovered area', () => {
+    setup('background-color: rgb(255, 255, 255); border-top-left-radius: 8px');
+    expect(collectMaskRects()).toEqual([{ x: 0, y: 0, width: 108, height: 40 }]);
   });
 });

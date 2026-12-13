@@ -17,6 +17,8 @@ Types, fields, texts and colours are configurable.
 - 🖼 **Screenshots without permission prompts** — rendered from the DOM in
   every browser; an optional **Pixelgenau** toggle uses the Screen Capture API
   for an exact image (one prompt per feedback, not per image).
+- ⏱ **Timer** — _Mit Timer_ counts down, the user opens the menu or tooltip
+  that would close on a click, and the capture runs without another click.
 - ✏️ **Draw on the image** — the dialog shows the screenshot large, with pen,
   rectangle, colours, undo and clear; inputs sit to the right.
 - 🕶 **Redaction** — a _Schwärzen_ tool blacks out areas for good, and
@@ -105,7 +107,8 @@ The instance has `open()`, `close()`, `update(options)` and `destroy()`.
    type; clicking one starts the report with that type preselected.
 2. **Selection** — the user drags a region or clicks an element (see
    [Selection modes](#selection-modes)). The bar at the bottom also offers
-   _Ganzer Bildschirm_, _Ohne Screenshot_ and the _Pixelgenau_ checkbox.
+   _Ganzer Bildschirm_, _Ohne Screenshot_, _Mit Timer_ (see [Timer](#timer))
+   and the _Pixelgenau_ checkbox.
 3. **Dialog** — with `screenshot` on, the dialog is wide: the current image on
    the left, drawable, with the thumbnails and a “+” tile below; the inputs on
    the right. Without an image the left side is a dropzone. On narrow screens
@@ -115,37 +118,38 @@ The instance has `open()`, `close()`, `update(options)` and `destroy()`.
 
 ## Props
 
-| Prop               | Default                         | Purpose                                                          |
-| ------------------ | ------------------------------- | ---------------------------------------------------------------- |
-| `webhookUrl`       | —                               | Where the payload is `POST`ed (required).                        |
-| `projectId`        | `'default'`                     | Sent as `payload.projectId`.                                     |
-| `user`             | `null`                          | Known submitter, sent as `payload.user`.                         |
-| `custom`           | `{}`                            | Extra data merged into `payload.custom`.                         |
-| `types`            | `['bug', 'feature', 'general']` | Offered feedback types — see [Feedback types](#feedback-types).  |
-| `selectionMode`    | `'hybrid'`                      | See [Selection modes](#selection-modes).                         |
-| `autoDiscovery`    | `true`                          | Treat elements with `data-feedback-zone` as zones.               |
-| `screenshot`       | `false`                         | Enable screenshots, the image pane and image upload.             |
-| `screenshotCursor` | `false`                         | Include the mouse cursor (Pixelgenau only).                      |
-| `mask`             | `[]`                            | Extra selectors to black out — see [Privacy](#privacy).          |
-| `collectContact`   | `false`                         | Add optional name + e-mail inputs.                               |
-| `fields`           | `[]`                            | Your own inputs — see [Form fields](#form-fields).               |
-| `showType`         | `true`                          | Show the type selector in the form.                              |
-| `showUrl`          | `true`                          | Show the page URL in the form (always transmitted).              |
-| `position`         | `'bottom-right'`                | Corner of the floating trigger.                                  |
-| `theme`            | `'auto'`                        | `'light'`, `'dark'` or follow the system.                        |
-| `colors`           | —                               | Light-mode colours — see [Colours](#colours-and-theme).          |
-| `darkColors`       | —                               | Dark-mode colours.                                               |
-| `locale`           | `'en'`                          | Built-in texts: `'en'` or `'de'`.                                |
-| `messages`         | —                               | Override any text — see [Localization](#localization).           |
-| `retry`            | 3 retries, exponential backoff  | `{ maxRetries, baseDelay, maxDelay, backoffFactor }`.            |
-| `secret`           | —                               | Sign the body (`X-Feedback-Signature`, HMAC-SHA256).             |
-| `diagnostics`      | `true`                          | Attach recent errors/requests — see [Diagnostics](#diagnostics). |
-| `beforeSend`       | —                               | Change or drop the payload before it is sent.                    |
-| `offlineQueue`     | `true`                          | Queue undeliverable feedback — see [Offline](#offline-queue).    |
-| `shadowDom`        | `true`                          | Render in a shadow root, isolated from the page's CSS.           |
-| `onSuccess`        | —                               | Called with the webhook response.                                |
-| `onError`          | —                               | Called when delivery finally fails.                              |
-| `trigger`          | floating button                 | Render-prop for your own button, or `null` for none.             |
+| Prop               | Default                         | Purpose                                                           |
+| ------------------ | ------------------------------- | ----------------------------------------------------------------- |
+| `webhookUrl`       | —                               | Where the payload is `POST`ed (required).                         |
+| `projectId`        | `'default'`                     | Sent as `payload.projectId`.                                      |
+| `user`             | `null`                          | Known submitter, sent as `payload.user`.                          |
+| `custom`           | `{}`                            | Extra data merged into `payload.custom`.                          |
+| `types`            | `['bug', 'feature', 'general']` | Offered feedback types — see [Feedback types](#feedback-types).   |
+| `selectionMode`    | `'hybrid'`                      | See [Selection modes](#selection-modes).                          |
+| `autoDiscovery`    | `true`                          | Treat elements with `data-feedback-zone` as zones.                |
+| `screenshot`       | `false`                         | Enable screenshots, the image pane and image upload.              |
+| `screenshotCursor` | `false`                         | Include the mouse cursor (Pixelgenau only).                       |
+| `mask`             | `[]`                            | Extra selectors to black out — see [Privacy](#privacy).           |
+| `captureUi`        | `'simple'`                      | `'expert'`: shortcuts and countdown length — see [Timer](#timer). |
+| `collectContact`   | `false`                         | Add optional name + e-mail inputs.                                |
+| `fields`           | `[]`                            | Your own inputs — see [Form fields](#form-fields).                |
+| `showType`         | `true`                          | Show the type selector in the form.                               |
+| `showUrl`          | `true`                          | Show the page URL in the form (always transmitted).               |
+| `position`         | `'bottom-right'`                | Corner of the floating trigger.                                   |
+| `theme`            | `'auto'`                        | `'light'`, `'dark'` or follow the system.                         |
+| `colors`           | —                               | Light-mode colours — see [Colours](#colours-and-theme).           |
+| `darkColors`       | —                               | Dark-mode colours.                                                |
+| `locale`           | `'en'`                          | Built-in texts: `'en'` or `'de'`.                                 |
+| `messages`         | —                               | Override any text — see [Localization](#localization).            |
+| `retry`            | 3 retries, exponential backoff  | `{ maxRetries, baseDelay, maxDelay, backoffFactor }`.             |
+| `secret`           | —                               | Sign the body (`X-Feedback-Signature`, HMAC-SHA256).              |
+| `diagnostics`      | `true`                          | Attach recent errors/requests — see [Diagnostics](#diagnostics).  |
+| `beforeSend`       | —                               | Change or drop the payload before it is sent.                     |
+| `offlineQueue`     | `true`                          | Queue undeliverable feedback — see [Offline](#offline-queue).     |
+| `shadowDom`        | `true`                          | Render in a shadow root, isolated from the page's CSS.            |
+| `onSuccess`        | —                               | Called with the webhook response.                                 |
+| `onError`          | —                               | Called when delivery finally fails.                               |
+| `trigger`          | floating button                 | Render-prop for your own button, or `null` for none.              |
 
 ## Selection modes
 
@@ -195,6 +199,24 @@ Capture strategy:
 
 Off-screen elements are scrolled into view first.
 
+### Timer
+
+Menus, dropdowns and tooltips close when the user clicks _Ganzer Bildschirm_.
+**Mit Timer** (selection bar, and the empty dropzone in the dialog) starts a
+countdown instead: the page stays usable, the user opens what they want to
+show, and the whole viewport is captured when the countdown ends. _Abbrechen_
+or Escape goes back to where the timer was started. With _Pixelgenau_ the
+browser asks for the share before the countdown starts.
+
+`captureUi` picks the controls:
+
+- `'simple'` (default): _Mit Timer (3 s)_ with a short explanation above the
+  bar.
+- `'expert'`: a compact _Timer_ button with a 3/5/10 s picker, and shortcuts
+  that need no click, so an open menu stays open: **Alt+Shift+S** (⌥⇧S)
+  captures the viewport now, **Alt+Shift+T** (⌥⇧T) starts the timer. They work
+  while the widget is closed or selecting and take precedence over the page.
+
 Images from other sources can be added while the form is open: drop them on
 the dialog (without an image the left side is a dropzone you can also click),
 paste them (Ctrl+V / ⌘V), or pick files via “Bild hochladen” / the “+” tile.
@@ -220,7 +242,9 @@ ways to keep it out:
 - **Schwärzen** tool in the image editor: the user blacks out areas by hand.
 
 Masks are painted onto the image before it reaches the dialog, so the hidden
-pixels never leave the browser. Undo in the editor only removes the user's own
+pixels never leave the browser. Where an opaque element (e.g. an open menu)
+lies on top of a masked one, that part is not blacked out; anything
+translucent, rotated or clipped keeps the mask. Undo in the editor only removes the user's own
 marks.
 
 ## Diagnostics
@@ -265,7 +289,8 @@ de-duplicate by `feedbackId` on the receiving side. Turn it off with
 
 Tab reaches the floating button and moves straight into the type buttons; Enter
 starts. During selection, focus sits on _Ganzer Bildschirm_ and Escape cancels
-(back to the form if a draft exists). In the dialog the title field has focus,
+(back to the form if a draft exists); during the timer countdown Escape stops
+it. In the dialog the title field has focus,
 Tab stays inside, and Escape closes — after asking, when text or images would
 be lost. On close, focus returns to where it was.
 

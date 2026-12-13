@@ -55,9 +55,15 @@ export function FeedbackWidget({ trigger }: FeedbackWidgetProps) {
     setDraftType,
     pixelPerfect,
     setPixelPerfect,
+    startTimer,
+    cancelCountdown,
+    countdown,
+    timerSeconds,
+    setTimerSeconds,
   } = useFeedbackContext();
 
   const m = config.messages;
+  const expert = config.captureUi === 'expert';
 
   const c = config.colors;
   const barStyle = { ...BAR_STYLE, backgroundColor: config.dark ? '#1f2937' : '#1e293b' };
@@ -65,14 +71,17 @@ export function FeedbackWidget({ trigger }: FeedbackWidgetProps) {
   // ── Keyboard: Escape leaves selection; focus moves into the bar and back ──
   const barActionRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (phase !== 'selecting') return;
-    barActionRef.current?.focus();
+    if (phase !== 'selecting' && phase !== 'countdown') return;
+    // No focus move during the countdown: the page must stay fully usable.
+    if (phase === 'selecting') barActionRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') cancelSelection();
+      if (e.key !== 'Escape') return;
+      if (phase === 'countdown') cancelCountdown();
+      else cancelSelection();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [phase, cancelSelection]);
+  }, [phase, cancelSelection, cancelCountdown]);
 
   // Remember what had focus while idle, to return there after closing.
   const lastFocus = useRef<{ el: HTMLElement; keyboard: boolean } | null>(null);
@@ -162,6 +171,11 @@ export function FeedbackWidget({ trigger }: FeedbackWidgetProps) {
               ref={barActionRef}
               type="button"
               onClick={() => confirmSelection(null)}
+              {...(expert &&
+                config.screenshot && {
+                  title: shortcut('S'),
+                  'aria-keyshortcuts': 'Alt+Shift+S',
+                })}
               style={selectionActionBtn(c.primary, c.onPrimary)}
             >
               {config.screenshot ? m.selection.fullScreen : m.selection.skip}
@@ -170,6 +184,39 @@ export function FeedbackWidget({ trigger }: FeedbackWidgetProps) {
               <button type="button" onClick={skipSelection} style={selectionActionBtn('#64748b')}>
                 {m.selection.withoutScreenshot}
               </button>
+            )}
+            {config.screenshot && (
+              <>
+                <span aria-hidden="true" style={BAR_DIVIDER} />
+                {expert ? (
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <button
+                      type="button"
+                      onClick={startTimer}
+                      aria-keyshortcuts="Alt+Shift+T"
+                      style={selectionActionBtn('#475569')}
+                    >
+                      {m.selection.timerShort} <kbd style={KBD_STYLE}>{shortcut('T')}</kbd>
+                    </button>
+                    <select
+                      aria-label={m.selection.timerSeconds}
+                      value={timerSeconds}
+                      onChange={(e) => setTimerSeconds(Number(e.target.value))}
+                      style={BAR_SELECT}
+                    >
+                      {[3, 5, 10].map((s) => (
+                        <option key={s} value={s}>
+                          {s} s
+                        </option>
+                      ))}
+                    </select>
+                  </span>
+                ) : (
+                  <button type="button" onClick={startTimer} style={selectionActionBtn('#475569')}>
+                    {format(m.selection.timer, { s: timerSeconds })}
+                  </button>
+                )}
+              </>
             )}
           </>
         )}
@@ -205,6 +252,53 @@ export function FeedbackWidget({ trigger }: FeedbackWidgetProps) {
       </div>
     ) : null;
 
+  // Simple view: explain the timer above the bar while nothing is selected.
+  const timerHelp: ReactNode =
+    phase === 'selecting' && config.screenshot && !expert && !selectedZone ? (
+      <div data-feedback-widget style={HELP_BUBBLE}>
+        <strong style={{ display: 'block', marginBottom: '4px' }}>
+          {m.selection.timerHelpTitle}
+        </strong>
+        {format(m.selection.timerHelp, { s: timerSeconds })}
+      </div>
+    ) : null;
+
+  // ── Countdown (page stays usable; only "Cancel" takes clicks) ──────────
+  const countdownBar: ReactNode =
+    phase === 'countdown' ? (
+      <div
+        data-feedback-widget
+        role="status"
+        aria-live="assertive"
+        style={{
+          ...barStyle,
+          gap: '14px',
+          padding: expert ? '8px 10px 8px 8px' : '10px 12px 10px 10px',
+          pointerEvents: 'none',
+        }}
+      >
+        <CountdownRing
+          value={countdown}
+          total={timerSeconds}
+          size={expert ? 34 : 44}
+          color={c.primary}
+        />
+        <span style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+          {!expert && <strong>{m.countdown.prompt}</strong>}
+          <span style={{ color: expert ? '#fff' : '#cbd5e1' }}>
+            {format(m.countdown.remaining, { s: countdown })} · {m.countdown.escCancel}
+          </span>
+        </span>
+        <button
+          type="button"
+          onClick={cancelCountdown}
+          style={{ ...selectionActionBtn('#475569'), pointerEvents: 'auto' }}
+        >
+          {m.selection.cancel}
+        </button>
+      </div>
+    ) : null;
+
   // ── Capturing indicator ────────────────────────────────────────────────
   const capturingBar: ReactNode =
     phase === 'capturing' ? (
@@ -216,7 +310,9 @@ export function FeedbackWidget({ trigger }: FeedbackWidgetProps) {
   return (
     <>
       {triggerElement}
+      {timerHelp}
       {selectionBar}
+      {countdownBar}
       {capturingBar}
       {/* Element click + drag-to-select region, active during selecting phase */}
       <RegionSelector />
@@ -401,6 +497,101 @@ function typeSegment(c: FeedbackColors, withDivider: boolean): React.CSSProperti
     cursor: 'pointer',
     whiteSpace: 'nowrap',
   };
+}
+
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iP(hone|ad|od)/.test(navigator.userAgent);
+/** Label of an Alt+Shift shortcut, in the platform's notation. */
+function shortcut(key: string): string {
+  return IS_MAC ? `⌥⇧${key}` : `Alt+Shift+${key}`;
+}
+
+const BAR_DIVIDER: React.CSSProperties = {
+  width: '1px',
+  alignSelf: 'stretch',
+  backgroundColor: '#475569',
+};
+
+const KBD_STYLE: React.CSSProperties = {
+  marginLeft: '4px',
+  padding: '1px 5px',
+  borderRadius: '4px',
+  backgroundColor: 'rgba(255,255,255,0.15)',
+  fontFamily: 'inherit',
+  fontSize: '11px',
+  fontWeight: 600,
+};
+
+const BAR_SELECT: React.CSSProperties = {
+  padding: '4px 6px',
+  borderRadius: '6px',
+  border: '1px solid #475569',
+  backgroundColor: '#0f172a',
+  color: '#fff',
+  fontSize: '12px',
+  cursor: 'pointer',
+};
+
+const HELP_BUBBLE: React.CSSProperties = {
+  position: 'fixed',
+  bottom: '84px',
+  left: '50%',
+  transform: 'translateX(-50%)',
+  zIndex: 9998,
+  maxWidth: 'min(520px, calc(100vw - 32px))',
+  padding: '12px 16px',
+  borderRadius: '12px',
+  backgroundColor: '#ffffff',
+  color: '#0f172a',
+  fontFamily: 'system-ui, -apple-system, sans-serif',
+  fontSize: '13px',
+  lineHeight: 1.45,
+  boxShadow: '0 4px 24px rgba(0,0,0,0.25)',
+};
+
+function CountdownRing({
+  value,
+  total,
+  size,
+  color,
+}: {
+  value: number;
+  total: number;
+  size: number;
+  color: string;
+}) {
+  const r = size / 2 - 3;
+  const circ = 2 * Math.PI * r;
+  return (
+    <span style={{ position: 'relative', width: size, height: size, flex: 'none' }}>
+      <svg width={size} height={size} style={{ transform: 'rotate(-90deg)' }} aria-hidden="true">
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#334155" strokeWidth={4} />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke={color}
+          strokeWidth={4}
+          strokeDasharray={circ}
+          strokeDashoffset={circ * (1 - value / Math.max(1, total))}
+          style={{ transition: 'stroke-dashoffset 1s linear' }}
+        />
+      </svg>
+      <span
+        aria-hidden="true"
+        style={{
+          position: 'absolute',
+          inset: 0,
+          display: 'grid',
+          placeItems: 'center',
+          fontWeight: 700,
+          fontSize: size * 0.42,
+        }}
+      >
+        {value}
+      </span>
+    </span>
+  );
 }
 
 function selectionActionBtn(bg: string, fg = '#fff'): React.CSSProperties {

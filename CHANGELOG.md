@@ -3,6 +3,26 @@
 All notable changes to this project are documented here. This project adheres
 to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Timer: _Mit Timer_ in the selection bar and in the empty dropzone counts
+  down (page stays usable), then captures the whole viewport without another
+  click, so menus and tooltips that close on click can be shown. Escape or
+  _Abbrechen_ goes back. With _Pixelgenau_ the share is requested before the
+  countdown. New context fields `startTimer`, `cancelCountdown`, `countdown`,
+  `timerSeconds`, `setTimerSeconds`; new phase `countdown`; new messages
+  `selection.timer*` and `countdown.*`.
+- `captureUi` prop (`'simple'` default, `'expert'`): the expert view has a
+  3/5/10 s countdown picker and the shortcuts Alt+Shift+S (capture now) and
+  Alt+Shift+T (timer), which work without a click. New export `CaptureUi`.
+
+### Fixed
+- Masks no longer black out an opaque element lying on top of a masked field,
+  e.g. an open menu over a password input.
+- DOM-render screenshots fill the page background over the whole viewport;
+  body margins were blank before.
+
 ## [0.6.0] - 2026-12-13
 
 ### Removed (breaking)

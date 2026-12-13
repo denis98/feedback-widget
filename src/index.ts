@@ -33,6 +33,7 @@ export type {
   FeedbackTypeOption,
   FeedbackColors,
   SelectionMode,
+  CaptureUi,
   Theme,
   Position,
   ZoneInfo,
