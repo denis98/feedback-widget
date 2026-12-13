@@ -1,9 +1,11 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
+    // Agent worktrees under .claude/ hold full repo copies.
+    exclude: [...configDefaults.exclude, '.claude/**'],
     setupFiles: ['./test/setup.ts'],
     css: true,
     coverage: {

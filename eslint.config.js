@@ -11,6 +11,7 @@ export default tseslint.config(
       'storybook-static/**',
       '.storybook-out/**',
       'coverage/**',
+      '.claude/**',
     ],
   },
   js.configs.recommended,
