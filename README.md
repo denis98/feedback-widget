@@ -101,20 +101,34 @@ Or with a `<script>` tag, React included (~75 KB gzipped):
 
 The instance has `open()`, `close()`, `update(options)` and `destroy()`.
 
+The screenshots below show the `<script>` tag version (`locale: 'de'`) in a
+plain HTML page; the React provider looks the same.
+
 ### Flow
 
 1. **Trigger** — hovering the floating button shows one button per feedback
    type; clicking one starts the report with that type preselected.
+
+   ![Invoice app with the floating Feedback button, hovered: Bug, Feature, Allgemein](docs/images/01-trigger.png)
+
 2. **Selection** — the user drags a region or clicks an element (see
    [Selection modes](#selection-modes)). The bar at the bottom also offers
    _Ganzer Bildschirm_, _Ohne Screenshot_, _Mit Timer_ (see [Timer](#timer))
    and the _Pixelgenau_ checkbox.
+
+   ![A region dragged over three table columns; the bar below offers Ganzer Bildschirm, Ohne Screenshot and Mit Timer](docs/images/02-selection.png)
+
 3. **Dialog** — with `screenshot` on, the dialog is wide: the current image on
    the left, drawable, with the thumbnails and a “+” tile below; the inputs on
    the right. Without an image the left side is a dropzone. On narrow screens
    the inputs move below the image. With `screenshot` off it is a compact form.
+
+   ![Dialog with the captured region, a red box drawn around “NaN €”, and title and description filled in](docs/images/03-dialog.png)
+
 4. **Submit** — the payload goes to `webhookUrl`; a returned ticket id/link is
    shown in the thank-you view.
+
+   ![Thank-you view linking ticket #FB-128](docs/images/04-thanks.png)
 
 ## Props
 
@@ -216,6 +230,8 @@ browser asks for the share before the countdown starts.
   that need no click, so an open menu stays open: **Alt+Shift+S** (⌥⇧S)
   captures the viewport now, **Alt+Shift+T** (⌥⇧T) starts the timer. They work
   while the widget is closed or selecting and take precedence over the page.
+
+  ![Expert selection bar: Timer button with the ⌥⇧T hint and a 3 s picker](docs/images/05-expert.png)
 
 Images from other sources can be added while the form is open: drop them on
 the dialog (without an image the left side is a dropzone you can also click),
