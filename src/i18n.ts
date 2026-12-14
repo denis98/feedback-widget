@@ -38,6 +38,23 @@ export interface Messages {
     cancel: string;
     /** Region zone label. `{width}`, `{height}` in CSS pixels. */
     region: string;
+    /** Timer button (simple view). `{s}` = countdown seconds. */
+    timer: string;
+    /** Timer button (expert view). */
+    timerShort: string;
+    /** Accessible name of the countdown length picker (expert view). */
+    timerSeconds: string;
+    /** Help bubble above the bar (simple view). */
+    timerHelpTitle: string;
+    /** `{s}` = countdown seconds. */
+    timerHelp: string;
+  };
+  countdown: {
+    /** Simple view: what to do during the countdown. */
+    prompt: string;
+    /** `{s}` = seconds left. */
+    remaining: string;
+    escCancel: string;
   };
   capturing: string;
   form: {
@@ -131,6 +148,16 @@ const en: Messages = {
     clearSelection: 'Clear selection',
     cancel: 'Cancel',
     region: 'Area {width}×{height}',
+    timer: 'With timer ({s} s)',
+    timerShort: 'Timer',
+    timerSeconds: 'Countdown length',
+    timerHelpTitle: 'Menu or tooltip disappears when you click?',
+    timerHelp: '“With timer”: you have {s} seconds to open it – then it is captured automatically.',
+  },
+  countdown: {
+    prompt: 'Now open the menu you want to show',
+    remaining: 'Capturing in {s}',
+    escCancel: 'Esc cancels',
   },
   capturing: 'Capturing screenshot…',
   form: {
@@ -214,6 +241,17 @@ const de: Messages = {
     clearSelection: 'Auswahl entfernen',
     cancel: 'Abbrechen',
     region: 'Bereich {width}×{height}',
+    timer: 'Mit Timer ({s} s)',
+    timerShort: 'Timer',
+    timerSeconds: 'Countdown-Dauer',
+    timerHelpTitle: 'Menü oder Tooltip verschwindet beim Klicken?',
+    timerHelp:
+      '„Mit Timer“: Du hast {s} Sekunden, um es zu öffnen – dann wird automatisch aufgenommen.',
+  },
+  countdown: {
+    prompt: 'Öffne jetzt das Menü, das du zeigen willst',
+    remaining: 'Aufnahme in {s}',
+    escCancel: 'Esc bricht ab',
   },
   capturing: 'Screenshot wird erstellt…',
   form: {
