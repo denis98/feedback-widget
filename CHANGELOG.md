@@ -5,6 +5,8 @@ to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-14
+
 ### Added
 - Timer: _Mit Timer_ in the selection bar and in the empty dropzone counts
   down (page stays usable), then captures the whole viewport without another
@@ -16,6 +18,8 @@ to [Semantic Versioning](https://semver.org/).
 - `captureUi` prop (`'simple'` default, `'expert'`): the expert view has a
   3/5/10 s countdown picker and the shortcuts Alt+Shift+S (capture now) and
   Alt+Shift+T (timer), which work without a click. New export `CaptureUi`.
+- README: API reference for `useFeedbackContext()` and the exported utilities,
+  and screenshots of the flow in an example app.
 
 ### Fixed
 - Masks no longer black out an opaque element lying on top of a masked field,
