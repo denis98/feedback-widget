@@ -17,6 +17,8 @@ Types, fields, texts and colours are configurable.
 - 🖼 **Screenshots without permission prompts** — rendered from the DOM in
   every browser; an optional **Pixelgenau** toggle uses the Screen Capture API
   for an exact image (one prompt per feedback, not per image).
+- ⏱ **Timer** — _Mit Timer_ counts down, the user opens the menu or tooltip
+  that would close on a click, and the capture runs without another click.
 - ✏️ **Draw on the image** — the dialog shows the screenshot large, with pen,
   rectangle, colours, undo and clear; inputs sit to the right.
 - 🕶 **Redaction** — a _Schwärzen_ tool blacks out areas for good, and
@@ -72,7 +74,7 @@ export function App() {
 
 The provider renders a floating trigger button and the feedback modal. Pass a
 custom `trigger` render-prop to replace the button, or `trigger={null}` to drive
-the widget yourself via `useFeedbackContext()`.
+the widget yourself via [`useFeedbackContext()`](#usefeedbackcontext).
 
 ### Without React
 
@@ -99,53 +101,69 @@ Or with a `<script>` tag, React included (~75 KB gzipped):
 
 The instance has `open()`, `close()`, `update(options)` and `destroy()`.
 
+The screenshots below show the `<script>` tag version (`locale: 'de'`) in a
+plain HTML page; the React provider looks the same.
+
 ### Flow
 
 1. **Trigger** — hovering the floating button shows one button per feedback
    type; clicking one starts the report with that type preselected.
+
+   ![Invoice app with the floating Feedback button, hovered: Bug, Feature, Allgemein](docs/images/01-trigger.png)
+
 2. **Selection** — the user drags a region or clicks an element (see
    [Selection modes](#selection-modes)). The bar at the bottom also offers
-   _Ganzer Bildschirm_, _Ohne Screenshot_ and the _Pixelgenau_ checkbox.
+   _Ganzer Bildschirm_, _Ohne Screenshot_, _Mit Timer_ (see [Timer](#timer))
+   and the _Pixelgenau_ checkbox.
+
+   ![A region dragged over three table columns; the bar below offers Ganzer Bildschirm, Ohne Screenshot and Mit Timer](docs/images/02-selection.png)
+
 3. **Dialog** — with `screenshot` on, the dialog is wide: the current image on
    the left, drawable, with the thumbnails and a “+” tile below; the inputs on
    the right. Without an image the left side is a dropzone. On narrow screens
    the inputs move below the image. With `screenshot` off it is a compact form.
+
+   ![Dialog with the captured region, a red box drawn around “NaN €”, and title and description filled in](docs/images/03-dialog.png)
+
 4. **Submit** — the payload goes to `webhookUrl`; a returned ticket id/link is
    shown in the thank-you view.
 
+   ![Thank-you view linking ticket #FB-128](docs/images/04-thanks.png)
+
 ## Props
 
-| Prop               | Default                         | Purpose                                                          |
-| ------------------ | ------------------------------- | ---------------------------------------------------------------- |
-| `webhookUrl`       | —                               | Where the payload is `POST`ed (required).                        |
-| `projectId`        | `'default'`                     | Sent as `payload.projectId`.                                     |
-| `user`             | `null`                          | Known submitter, sent as `payload.user`.                         |
-| `custom`           | `{}`                            | Extra data merged into `payload.custom`.                         |
-| `types`            | `['bug', 'feature', 'general']` | Offered feedback types — see [Feedback types](#feedback-types).  |
-| `selectionMode`    | `'hybrid'`                      | See [Selection modes](#selection-modes).                         |
-| `autoDiscovery`    | `true`                          | Treat elements with `data-feedback-zone` as zones.               |
-| `screenshot`       | `false`                         | Enable screenshots, the image pane and image upload.             |
-| `screenshotCursor` | `false`                         | Include the mouse cursor (Pixelgenau only).                      |
-| `mask`             | `[]`                            | Extra selectors to black out — see [Privacy](#privacy).          |
-| `collectContact`   | `false`                         | Add optional name + e-mail inputs.                               |
-| `fields`           | `[]`                            | Your own inputs — see [Form fields](#form-fields).               |
-| `showType`         | `true`                          | Show the type selector in the form.                              |
-| `showUrl`          | `true`                          | Show the page URL in the form (always transmitted).              |
-| `position`         | `'bottom-right'`                | Corner of the floating trigger.                                  |
-| `theme`            | `'auto'`                        | `'light'`, `'dark'` or follow the system.                        |
-| `colors`           | —                               | Light-mode colours — see [Colours](#colours-and-theme).          |
-| `darkColors`       | —                               | Dark-mode colours.                                               |
-| `locale`           | `'en'`                          | Built-in texts: `'en'` or `'de'`.                                |
-| `messages`         | —                               | Override any text — see [Localization](#localization).           |
-| `retry`            | 3 retries, exponential backoff  | `{ maxRetries, baseDelay, maxDelay, backoffFactor }`.            |
-| `secret`           | —                               | Sign the body (`X-Feedback-Signature`, HMAC-SHA256).             |
-| `diagnostics`      | `true`                          | Attach recent errors/requests — see [Diagnostics](#diagnostics). |
-| `beforeSend`       | —                               | Change or drop the payload before it is sent.                    |
-| `offlineQueue`     | `true`                          | Queue undeliverable feedback — see [Offline](#offline-queue).    |
-| `shadowDom`        | `true`                          | Render in a shadow root, isolated from the page's CSS.           |
-| `onSuccess`        | —                               | Called with the webhook response.                                |
-| `onError`          | —                               | Called when delivery finally fails.                              |
-| `trigger`          | floating button                 | Render-prop for your own button, or `null` for none.             |
+| Prop               | Default                         | Purpose                                                           |
+| ------------------ | ------------------------------- | ----------------------------------------------------------------- |
+| `webhookUrl`       | —                               | Where the payload is `POST`ed (required).                         |
+| `projectId`        | `'default'`                     | Sent as `payload.projectId`.                                      |
+| `user`             | `null`                          | Known submitter, sent as `payload.user`.                          |
+| `custom`           | `{}`                            | Extra data merged into `payload.custom`.                          |
+| `types`            | `['bug', 'feature', 'general']` | Offered feedback types — see [Feedback types](#feedback-types).   |
+| `selectionMode`    | `'hybrid'`                      | See [Selection modes](#selection-modes).                          |
+| `autoDiscovery`    | `true`                          | Treat elements with `data-feedback-zone` as zones.                |
+| `screenshot`       | `false`                         | Enable screenshots, the image pane and image upload.              |
+| `screenshotCursor` | `false`                         | Include the mouse cursor (Pixelgenau only).                       |
+| `mask`             | `[]`                            | Extra selectors to black out — see [Privacy](#privacy).           |
+| `captureUi`        | `'simple'`                      | `'expert'`: shortcuts and countdown length — see [Timer](#timer). |
+| `collectContact`   | `false`                         | Add optional name + e-mail inputs.                                |
+| `fields`           | `[]`                            | Your own inputs — see [Form fields](#form-fields).                |
+| `showType`         | `true`                          | Show the type selector in the form.                               |
+| `showUrl`          | `true`                          | Show the page URL in the form (always transmitted).               |
+| `position`         | `'bottom-right'`                | Corner of the floating trigger.                                   |
+| `theme`            | `'auto'`                        | `'light'`, `'dark'` or follow the system.                         |
+| `colors`           | —                               | Light-mode colours — see [Colours](#colours-and-theme).           |
+| `darkColors`       | —                               | Dark-mode colours.                                                |
+| `locale`           | `'en'`                          | Built-in texts: `'en'` or `'de'`.                                 |
+| `messages`         | —                               | Override any text — see [Localization](#localization).            |
+| `retry`            | 3 retries, exponential backoff  | `{ maxRetries, baseDelay, maxDelay, backoffFactor }`.             |
+| `secret`           | —                               | Sign the body (`X-Feedback-Signature`, HMAC-SHA256).              |
+| `diagnostics`      | `true`                          | Attach recent errors/requests — see [Diagnostics](#diagnostics).  |
+| `beforeSend`       | —                               | Change or drop the payload before it is sent.                     |
+| `offlineQueue`     | `true`                          | Queue undeliverable feedback — see [Offline](#offline-queue).     |
+| `shadowDom`        | `true`                          | Render in a shadow root, isolated from the page's CSS.            |
+| `onSuccess`        | —                               | Called with the webhook response.                                 |
+| `onError`          | —                               | Called when delivery finally fails.                               |
+| `trigger`          | floating button                 | Render-prop for your own button, or `null` for none.              |
 
 ## Selection modes
 
@@ -195,6 +213,26 @@ Capture strategy:
 
 Off-screen elements are scrolled into view first.
 
+### Timer
+
+Menus, dropdowns and tooltips close when the user clicks _Ganzer Bildschirm_.
+**Mit Timer** (selection bar, and the empty dropzone in the dialog) starts a
+countdown instead: the page stays usable, the user opens what they want to
+show, and the whole viewport is captured when the countdown ends. _Abbrechen_
+or Escape goes back to where the timer was started. With _Pixelgenau_ the
+browser asks for the share before the countdown starts.
+
+`captureUi` picks the controls:
+
+- `'simple'` (default): _Mit Timer (3 s)_ with a short explanation above the
+  bar.
+- `'expert'`: a compact _Timer_ button with a 3/5/10 s picker, and shortcuts
+  that need no click, so an open menu stays open: **Alt+Shift+S** (⌥⇧S)
+  captures the viewport now, **Alt+Shift+T** (⌥⇧T) starts the timer. They work
+  while the widget is closed or selecting and take precedence over the page.
+
+  ![Expert selection bar: Timer button with the ⌥⇧T hint and a 3 s picker](docs/images/05-expert.png)
+
 Images from other sources can be added while the form is open: drop them on
 the dialog (without an image the left side is a dropzone you can also click),
 paste them (Ctrl+V / ⌘V), or pick files via “Bild hochladen” / the “+” tile.
@@ -220,7 +258,9 @@ ways to keep it out:
 - **Schwärzen** tool in the image editor: the user blacks out areas by hand.
 
 Masks are painted onto the image before it reaches the dialog, so the hidden
-pixels never leave the browser. Undo in the editor only removes the user's own
+pixels never leave the browser. Where an opaque element (e.g. an open menu)
+lies on top of a masked one, that part is not blacked out; anything
+translucent, rotated or clipped keeps the mask. Undo in the editor only removes the user's own
 marks.
 
 ## Diagnostics
@@ -265,7 +305,8 @@ de-duplicate by `feedbackId` on the receiving side. Turn it off with
 
 Tab reaches the floating button and moves straight into the type buttons; Enter
 starts. During selection, focus sits on _Ganzer Bildschirm_ and Escape cancels
-(back to the form if a draft exists). In the dialog the title field has focus,
+(back to the form if a draft exists); during the timer countdown Escape stops
+it. In the dialog the title field has focus,
 Tab stays inside, and Escape closes — after asking, when text or images would
 be lost. On close, focus returns to where it was.
 
@@ -426,6 +467,130 @@ Return a `WebhookResponse` (`{ ticketId?, ticketUrl?, message? }`) to show a
 confirmation linking to the created ticket. Set `secret` to sign the body
 (`X-Feedback-Signature`, HMAC-SHA256). `formatters` (`toMarkdown`,
 `toPlainText`, `toHTML`) help render the payload server-side.
+
+## API reference
+
+For your own trigger or UI, and for code that sends or captures outside the
+widget. Everything here is exported from the package root.
+
+### useFeedbackContext
+
+Inside a `<FeedbackProvider>` this returns the widget's state and actions.
+Outside one it throws.
+
+```tsx
+function ReportButton() {
+  const { phase, openWidget, startTimer } = useFeedbackContext();
+  return (
+    <>
+      <button disabled={phase !== 'idle'} onClick={openWidget}>
+        Feedback
+      </button>
+      <button disabled={phase !== 'idle'} onClick={startTimer}>
+        Feedback with timer
+      </button>
+    </>
+  );
+}
+
+<FeedbackProvider webhookUrl="/api/feedback" trigger={null}>
+  <ReportButton />
+</FeedbackProvider>;
+```
+
+**Flow.** `phase` is `'idle'` → `'selecting'` → (`'countdown'`) →
+`'capturing'` → `'form'`, and back to `'idle'` on close.
+
+| Field                                       | What it does                                                                                                                                                                                                                                                 |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `phase`                                     | `'idle' \| 'selecting' \| 'countdown' \| 'capturing' \| 'form'`                                                                                                                                                                                              |
+| `openWidget()`                              | Starts selection, or opens the form directly with `selectionMode="none"`.                                                                                                                                                                                    |
+| `confirmSelection(zone?, clip?)`            | Captures (if screenshots are on) and opens the form. `zone` is a `ZoneInfo`; `clip` (`{ x, y, width, height }`, CSS px in the viewport) captures a free region instead. Without `zone` the current `selectedZone` is used; with neither, the whole viewport. |
+| `skipSelection()`                           | Opens the form without a screenshot.                                                                                                                                                                                                                         |
+| `addAnotherScreenshot()`                    | Back to selection; the draft is kept.                                                                                                                                                                                                                        |
+| `cancelSelection()`                         | Leaves selection without capturing: back to the form if a draft exists, otherwise closes.                                                                                                                                                                    |
+| `startTimer()`                              | Counts down `timerSeconds`, then captures the whole viewport. Call it from a click: with `pixelPerfect` the screen share is asked for first.                                                                                                                 |
+| `cancelCountdown()`                         | Stops the countdown and goes back to where it started.                                                                                                                                                                                                       |
+| `countdown`                                 | Seconds left; `0` when no countdown runs.                                                                                                                                                                                                                    |
+| `timerSeconds`, `setTimerSeconds(s)`        | Countdown length.                                                                                                                                                                                                                                            |
+| `pixelPerfect`, `setPixelPerfect(on)`       | Capture with the Screen Capture API instead of the DOM render (see [Screenshots](#screenshots)).                                                                                                                                                             |
+| `closeWidget()`                             | Closes and throws the draft away, without asking.                                                                                                                                                                                                            |
+| `draftDirty`                                | `true` when closing would lose text or images; ask before `closeWidget()`.                                                                                                                                                                                   |
+| `draftType` / `setDraftType`                | Selected feedback type id.                                                                                                                                                                                                                                   |
+| `draftTitle` / `setDraftTitle`              | Title field.                                                                                                                                                                                                                                                 |
+| `draftDescription` / `setDraftDescription`  | Description field.                                                                                                                                                                                                                                           |
+| `fieldValues`, `setFieldValue(name, value)` | Values of the [form fields](#form-fields), keyed by `name`.                                                                                                                                                                                                  |
+| `screenshots`                               | Collected images as PNG data URLs.                                                                                                                                                                                                                           |
+| `addScreenshot(dataUrl)`                    | Appends an image.                                                                                                                                                                                                                                            |
+| `updateScreenshotAt(i, dataUrl)`            | Replaces an image (e.g. after editing).                                                                                                                                                                                                                      |
+| `removeScreenshotAt(i)`                     | Removes an image.                                                                                                                                                                                                                                            |
+| `selectedZone`, `setSelectedZone(z)`        | Zone the feedback is about, or `null`.                                                                                                                                                                                                                       |
+| `pageUrl`                                   | Page URL taken when the widget opened; survives SPA navigation.                                                                                                                                                                                              |
+| `diagnostics`                               | Diagnostic entries taken when the widget opened (see [Diagnostics](#diagnostics)).                                                                                                                                                                           |
+| `zones`                                     | `Map` of registered zones by id.                                                                                                                                                                                                                             |
+| `registerZone(zone)`, `unregisterZone(id)`  | What `<FeedbackZone>` and auto-discovery use; register zones by hand only for elements neither covers.                                                                                                                                                       |
+| `config`                                    | The provider's props with defaults applied.                                                                                                                                                                                                                  |
+
+The draft lives in the provider, so it survives the dialog closing for a
+capture and navigation between captures.
+
+### Screenshots
+
+```ts
+captureScreenshot(options?: ScreenshotOptions): Promise<string> // PNG data URL
+```
+
+| Option         | Default | What it does                                                                                                  |
+| -------------- | ------- | ------------------------------------------------------------------------------------------------------------- |
+| `targetEl`     | –       | Capture this element (scrolled into view first) instead of the viewport.                                      |
+| `clip`         | –       | Capture this rectangle (CSS px in the viewport); wins over `targetEl`.                                        |
+| `pixelPerfect` | `false` | Use the Screen Capture API. Needs a user gesture; falls back to the DOM render if it fails or is unsupported. |
+| `cursor`       | `false` | Keep the mouse pointer in the image (matters with `pixelPerfect`; the DOM render draws none).                 |
+| `mask`         | `[]`    | Extra selectors to black out, on top of `[data-feedback-mask]` and password inputs.                           |
+
+The widget's own UI is hidden during the capture. Related:
+
+- `isScreenCaptureSupported()` — whether the browser offers the Screen Capture API.
+- `releaseScreenCapture()` — ends a screen share kept open between shots (the
+  browser's sharing indicator goes away). The widget calls it on close; call it
+  yourself if you used `pixelPerfect` outside the widget.
+- `resolveTargetElement(zoneId, cssPath, zones)` — finds the element for a
+  `ZoneInfo`: registered zone, then `[data-feedback-zone]`, then the CSS path.
+  Returns `undefined` if none is in the page.
+- `getCssPath(element)` — a selector path for an element, e.g.
+  `main > .card-list > .card:nth-child(3)`; what `ZoneInfo.cssPath` holds.
+
+### Sending
+
+```ts
+buildPayload(input: BuildPayloadInput): WebhookPayload
+submitWithRetry(payload, webhookUrl, retry?, fetchFn?, secret?): Promise<WebhookResponse>
+```
+
+`buildPayload` assembles a [`WebhookPayload`](#webhook-payload) from `type`,
+`title`, `description`, `projectId`, `user`, `custom` and optionally `zone`,
+`screenshots`, `diagnostics` and `url` (default: the current URL). It adds the
+id, browser context and the `Name:`/`Email:`/`Page:` lines.
+
+`submitWithRetry` POSTs the payload as JSON. 5xx, 429 and network errors are
+retried (`retry` defaults: `maxRetries: 3`, `baseDelay: 1000`,
+`backoffFactor: 2`, `maxDelay: 10000` ms); with `secret` the body is signed
+(`X-Feedback-Signature`). It resolves to the response's `ticketId`,
+`ticketUrl` (http/https only) and `message`, or `{}`. It throws a
+`WebhookError` with `status` and `retryable`: `retryable: false` for a 4xx,
+`true` once the retries are used up. It does not use the offline queue.
+
+### Other
+
+- `startAutoDiscovery(root, register, unregister)` — registers every
+  `[data-feedback-zone]` element (with `data-feedback-label`, optional
+  `data-feedback-meta` JSON) under `root` and keeps watching for changes.
+  Returns a stop function. The provider runs it already with
+  `autoDiscovery`; use it only for a root it does not cover.
+- `getDiagnostics()` — see [Diagnostics](#diagnostics).
+- `resolveMessages(locale, overrides?)`, `format(template, vars)`,
+  `builtinMessages` — see [Localization](#localization).
+- `mountFeedbackWidget(...)` — see [Without React](#without-react).
 
 ## Development
 

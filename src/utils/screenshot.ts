@@ -152,7 +152,8 @@ export const DEFAULT_MASK_SELECTOR = '[data-feedback-mask], input[type="password
 /**
  * Viewport rects (CSS px) of the elements matching the mask selectors. Each
  * covers the element's box and its content, so text or children overflowing
- * the box are masked too.
+ * the box are masked too. Parts hidden under an opaque element painted on top
+ * (e.g. an open menu) are left out, so the mask does not black that out.
  */
 export function collectMaskRects(extra: string[] = []): ClipRect[] {
   const selector = [DEFAULT_MASK_SELECTOR, ...extra].join(', ');
@@ -171,10 +172,141 @@ export function collectMaskRects(extra: string[] = []): ClipRect[] {
       bottom = Math.max(bottom, content.bottom);
     }
     if (right > left && bottom > top) {
-      out.push({ x: left, y: top, width: right - left, height: bottom - top });
+      const rect = { x: left, y: top, width: right - left, height: bottom - top };
+      out.push(...subtractRects(rect, opaqueCoversAbove(el, rect)));
     }
   });
   return out;
+}
+
+/** `rect` minus every rect in `covers`, as non-overlapping rects. */
+export function subtractRects(rect: ClipRect, covers: ClipRect[]): ClipRect[] {
+  let parts = [rect];
+  for (const c of covers) {
+    const next: ClipRect[] = [];
+    for (const p of parts) {
+      const x1 = Math.max(p.x, c.x);
+      const y1 = Math.max(p.y, c.y);
+      const x2 = Math.min(p.x + p.width, c.x + c.width);
+      const y2 = Math.min(p.y + p.height, c.y + c.height);
+      if (x2 <= x1 || y2 <= y1) {
+        next.push(p);
+        continue;
+      }
+      // Above and below the overlap over the full width, left and right beside it.
+      if (y1 > p.y) next.push({ x: p.x, y: p.y, width: p.width, height: y1 - p.y });
+      const pb = p.y + p.height;
+      if (y2 < pb) next.push({ x: p.x, y: y2, width: p.width, height: pb - y2 });
+      if (x1 > p.x) next.push({ x: p.x, y: y1, width: x1 - p.x, height: y2 - y1 });
+      const pr = p.x + p.width;
+      if (x2 < pr) next.push({ x: x2, y: y1, width: pr - x2, height: y2 - y1 });
+    }
+    parts = next;
+  }
+  return parts;
+}
+
+/**
+ * Rects (CSS px) of opaque elements painted above `el` within `rect`, found by
+ * hit-testing a grid of points. Every doubt (no hit-testing, `el` not hit,
+ * translucency, rotation, clipping) leaves the area masked: a black menu
+ * corner is acceptable, a leaked password is not.
+ */
+function opaqueCoversAbove(el: Element, rect: ClipRect): ClipRect[] {
+  if (typeof document.elementsFromPoint !== 'function') return [];
+  const covers = new Map<Element, ClipRect | null>();
+  // ≤ 40 samples per axis; small occluders between samples just stay masked.
+  const step = Math.max(8, Math.max(rect.width, rect.height) / 40);
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  for (let y = rect.y + step / 2; y < rect.y + rect.height; y += step) {
+    for (let x = rect.x + step / 2; x < rect.x + rect.width; x += step) {
+      if (x < 0 || y < 0 || x >= vw || y >= vh) continue;
+      const above: Element[] = [];
+      let hitEl = false;
+      for (const hit of document.elementsFromPoint(x, y)) {
+        if (hit === el || el.contains(hit)) {
+          hitEl = true;
+          break;
+        }
+        // Ancestors paint below el; widget elements are hidden in the capture.
+        if (!hit.contains(el) && !hit.closest(WIDGET_SELECTOR)) above.push(hit);
+      }
+      // Only what is provably stacked above el may lift the mask.
+      if (!hitEl) continue;
+      for (const a of above) if (!covers.has(a)) covers.set(a, opaqueRect(a));
+    }
+  }
+  return [...covers.values()].filter((r): r is ClipRect => r !== null);
+}
+
+/** The area `el` paints fully opaque (CSS px, viewport), or null when unsure. */
+function opaqueRect(el: Element): ClipRect | null {
+  const cs = getComputedStyle(el);
+  // An empty value means the browser lacks the property, i.e. its default applies.
+  if (cs.visibility !== 'visible' || (cs.mixBlendMode || 'normal') !== 'normal') return null;
+  if ((cs.backgroundClip || 'border-box') !== 'border-box' || alpha(cs.backgroundColor) < 1) {
+    return null;
+  }
+  const b = el.getBoundingClientRect();
+  let x1 = b.left;
+  let y1 = b.top;
+  let x2 = b.right;
+  let y2 = b.bottom;
+  for (let a: Element | null = el; a; a = a.parentElement) {
+    const s = getComputedStyle(a);
+    if (parseFloat(s.opacity) < 1 || (s.filter || 'none') !== 'none') return null;
+    if ((s.clipPath || 'none') !== 'none') return null;
+    if ((s.maskImage || 'none') !== 'none' || !isAxisAligned(s.transform)) return null;
+    // Clipping ancestors cut the painted area down to their padding box.
+    const clips = (o: string) => (o || 'visible') !== 'visible';
+    if (a !== el && (clips(s.overflowX) || clips(s.overflowY))) {
+      const r = a.getBoundingClientRect();
+      x1 = Math.max(x1, r.left + a.clientLeft);
+      y1 = Math.max(y1, r.top + a.clientTop);
+      x2 = Math.min(x2, r.left + a.clientLeft + a.clientWidth);
+      y2 = Math.min(y2, r.top + a.clientTop + a.clientHeight);
+    }
+  }
+  // Rounded corners are not painted: shrink by the largest radius.
+  const size = Math.max(b.width, b.height);
+  const radius = Math.max(
+    0,
+    ...[
+      cs.borderTopLeftRadius,
+      cs.borderTopRightRadius,
+      cs.borderBottomRightRadius,
+      cs.borderBottomLeftRadius,
+    ].flatMap((v) =>
+      (v || '')
+        .split(' ')
+        .map((p) => (p.endsWith('%') ? (parseFloat(p) * size) / 100 : parseFloat(p) || 0)),
+    ),
+  );
+  x1 += radius;
+  y1 += radius;
+  x2 -= radius;
+  y2 -= radius;
+  return x2 > x1 && y2 > y1 ? { x: x1, y: y1, width: x2 - x1, height: y2 - y1 } : null;
+}
+
+/** Alpha of a computed `rgb()`/`rgba()` colour; 0 for anything else. */
+function alpha(color: string): number {
+  const m = /^rgba?\(([^)]+)\)$/.exec(color.trim());
+  if (!m?.[1]) return 0;
+  const parts = m[1].split(/[\s,/]+/).filter(Boolean);
+  if (parts.length === 3) return 1;
+  const a = parts[3] ?? '0';
+  return a.endsWith('%') ? parseFloat(a) / 100 : parseFloat(a);
+}
+
+/** No rotation or skew: the bounding rect is the painted area. */
+function isAxisAligned(transform: string): boolean {
+  if (!transform || transform === 'none') return true;
+  const m = /^matrix\(([^)]+)\)$/.exec(transform);
+  if (!m?.[1]) return false;
+  const [, b, c] = m[1].split(',').map(parseFloat);
+  return b === 0 && c === 0;
 }
 
 /**
@@ -392,6 +524,7 @@ async function captureViaModernScreenshot(cursor: boolean): Promise<string> {
   try {
     return await domToPng(document.body, {
       scale: window.devicePixelRatio ?? 1,
+      backgroundColor: pageBackground(),
       filter: pruned.keep,
       onCloneEachNode: (clone) => {
         applyPrunedSize(clone);
@@ -406,6 +539,19 @@ async function captureViaModernScreenshot(cursor: boolean): Promise<string> {
     restoreCur?.();
     restoreWidgets(hidden);
   }
+}
+
+/**
+ * The colour the browser fills the viewport with: html's background, else
+ * body's (CSS background propagation), else white. Rendering only body would
+ * leave its margins blank.
+ */
+function pageBackground(): string {
+  for (const el of [document.documentElement, document.body]) {
+    const color = getComputedStyle(el).backgroundColor;
+    if (alpha(color) > 0) return color;
+  }
+  return '#ffffff';
 }
 
 // ── Method 2: Screen Capture API (full page + cropped region) ─────────────────
@@ -430,6 +576,14 @@ let liveStream: MediaStream | null = null;
 export function releaseScreenCapture(): void {
   liveStream?.getTracks().forEach((t) => t.stop());
   liveStream = null;
+}
+
+/**
+ * Asks for the screen share now (needs a user gesture), so a later capture
+ * without one, e.g. at the end of a countdown, can reuse the stream.
+ */
+export async function prepareScreenCapture(cursor = false): Promise<void> {
+  await getCaptureTrack(cursor);
 }
 
 async function getCaptureTrack(cursor: boolean): Promise<MediaStreamTrack> {
