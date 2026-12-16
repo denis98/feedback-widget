@@ -27,6 +27,8 @@ export interface Messages {
   selection: {
     prompt: string;
     fullScreen: string;
+    /** Captures the whole page, beyond the visible part. */
+    fullPage: string;
     skip: string;
     withoutScreenshot: string;
     pixelPerfect: string;
@@ -139,6 +141,7 @@ const en: Messages = {
   selection: {
     prompt: 'Drag to select an area or click an element –',
     fullScreen: 'Whole screen',
+    fullPage: 'Whole page',
     skip: 'Skip',
     withoutScreenshot: 'Without screenshot',
     pixelPerfect: 'Pixel-perfect',
@@ -232,6 +235,7 @@ const de: Messages = {
   selection: {
     prompt: 'Bereich aufziehen oder Element anklicken –',
     fullScreen: 'Ganzer Bildschirm',
+    fullPage: 'Ganze Seite',
     skip: 'Überspringen',
     withoutScreenshot: 'Ohne Screenshot',
     pixelPerfect: 'Pixelgenau',

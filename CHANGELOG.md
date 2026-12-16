@@ -5,6 +5,16 @@ to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-16
+
+### Added
+- _Ganze Seite_ in the selection bar (only when the page scrolls) captures the
+  whole page instead of the visible part: the viewport with the page
+  scroller's complete content. Finds the scroller itself, also in app shells
+  that scroll an inner container rather than the document. Masks apply
+  beyond the viewport too. New exports `captureFullPage`, `findPageScroller`;
+  new context field `captureFullPage`; new message `selection.fullPage`.
+
 ## [0.7.0] - 2026-12-14
 
 ### Added

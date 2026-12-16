@@ -301,6 +301,11 @@ export interface FeedbackContextValue {
    * Pass a clip rect to capture a free region instead of the zone's element.
    */
   confirmSelection: (zone?: ZoneInfo | null, clip?: ClipRect) => void;
+  /**
+   * Capture the whole page, including what is scrolled out of view, then open
+   * the form. Always a DOM render.
+   */
+  captureFullPage: () => void;
   /** Go back to selection to add another screenshot, keeping the current draft */
   addAnotherScreenshot: () => void;
   /** Open the form directly without capturing a screenshot */

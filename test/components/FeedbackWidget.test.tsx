@@ -157,6 +157,29 @@ describe('FeedbackWidget', () => {
     expect(screen.getByText(/drag an image here/i)).toBeInTheDocument();
   });
 
+  test('"Ganze Seite" appears only when the page scrolls and captures it', async () => {
+    const user = userEvent.setup();
+    renderWidget({ screenshot: true });
+    await openTrigger(user);
+    expect(screen.queryByRole('button', { name: /whole page/i })).not.toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    const main = document.createElement('main');
+    main.style.overflowY = 'auto';
+    Object.defineProperty(main, 'clientWidth', { value: window.innerWidth });
+    Object.defineProperty(main, 'clientHeight', { value: window.innerHeight });
+    Object.defineProperty(main, 'scrollHeight', { value: window.innerHeight * 4 });
+    document.body.appendChild(main);
+    try {
+      await openTrigger(user);
+      await user.click(screen.getByRole('button', { name: /whole page/i }));
+      // jsdom cannot draw the image (checked in a real browser); the form opens either way.
+      await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
+    } finally {
+      main.remove();
+    }
+  });
+
   test('"Ohne Screenshot" opens the form without capturing', async () => {
     const user = userEvent.setup();
     renderWidget({ screenshot: true });

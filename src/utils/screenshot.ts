@@ -748,3 +748,145 @@ export async function captureScreenshot(options: ScreenshotOptions = {}): Promis
   const full = await captureViaModernScreenshot(cursor);
   return cropDataUrl(full, clip, masks);
 }
+
+// ── Full page (everything the page scrolls through, not just the viewport) ────
+
+/**
+ * The element that scrolls the page: the document, or else the largest
+ * scroll container (app shells scroll e.g. `main`, not the document). Null
+ * when nothing page-sized scrolls.
+ */
+export function findPageScroller(): HTMLElement | null {
+  const root = document.scrollingElement as HTMLElement | null;
+  if (root && root.scrollHeight > root.clientHeight + 1) return root;
+  let best: HTMLElement | null = null;
+  let bestArea = 0;
+  for (const el of Array.from(document.body.querySelectorAll<HTMLElement>('*'))) {
+    if (el.scrollHeight <= el.clientHeight + 1 || el.closest(WIDGET_SELECTOR)) continue;
+    const overflow = getComputedStyle(el).overflowY;
+    if (overflow !== 'auto' && overflow !== 'scroll') continue;
+    const area = el.clientWidth * el.clientHeight;
+    if (area > bestArea) {
+      best = el;
+      bestArea = area;
+    }
+  }
+  // A list scrolling inside a dialog or a sidebar is not "the page".
+  return bestArea >= window.innerWidth * window.innerHeight * 0.25 ? best : null;
+}
+
+/** Browsers refuse larger canvases; long pages are scaled down to fit. */
+export const MAX_FULL_PAGE_EDGE = 16384;
+
+/** Device-pixel scale for a page of `width`×`height` CSS px. */
+export function fullPageScale(width: number, height: number, dpr: number): number {
+  return Math.min(dpr, MAX_FULL_PAGE_EDGE / Math.max(width, height, 1));
+}
+
+/**
+ * Captures the whole page: the viewport with the page scroller's complete
+ * content in place of its visible part, so long pages are not cut off. The
+ * scroller is scrolled to the top meanwhile and restored afterwards. Always a
+ * DOM render (the Screen Capture API only sees the viewport). Falls back to
+ * a viewport capture when nothing scrolls.
+ */
+export async function captureFullPage(
+  options: Pick<ScreenshotOptions, 'cursor' | 'mask'> = {},
+): Promise<string> {
+  const { cursor = false, mask = [] } = options;
+  await waitForRepaint();
+  const scroller = findPageScroller();
+  if (!scroller) return captureScreenshot({ cursor, mask });
+
+  const isDoc = scroller === document.scrollingElement;
+  const { scrollTop, scrollLeft } = scroller;
+  scroller.scrollTo(0, 0);
+  await waitForRepaint();
+  try {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const rect = isDoc ? new DOMRect(0, 0, vw, vh) : scroller.getBoundingClientRect();
+    const extra = scroller.scrollHeight - scroller.clientHeight;
+    const scale = fullPageScale(vw, vh + extra, window.devicePixelRatio ?? 1);
+    const background = pageBackground();
+    // With the scroller at the top, its content sits at its viewport position
+    // plus its offset, so these rects (beyond the viewport too) fit the image.
+    const masks = collectMaskRects(mask);
+    // Masked elements below the scroller (outside it) move down by `extra`.
+    const selector = [DEFAULT_MASK_SELECTOR, ...mask].join(', ');
+    if (!isDoc) {
+      document.querySelectorAll(selector).forEach((el) => {
+        const r = el.getBoundingClientRect();
+        if (scroller.contains(el) || el.closest(WIDGET_SELECTOR) || r.top < rect.bottom) return;
+        masks.push({ x: r.left, y: r.top + extra, width: r.width, height: r.height });
+      });
+    }
+
+    const base = isDoc ? null : await loadImage(await captureViaModernScreenshot(cursor));
+
+    const hidden = hideWidgets();
+    const restoreCur = cursor ? null : hideCursor();
+    const unmark = markScrollOffsets();
+    let long: HTMLImageElement;
+    try {
+      long = await loadImage(
+        await domToPng(isDoc ? document.body : scroller, {
+          scale,
+          backgroundColor: background,
+          width: rect.width,
+          height: scroller.scrollHeight,
+          style: { overflow: 'visible', maxHeight: 'none' },
+          onCloneEachNode: applyScrollOffset,
+        }),
+      );
+    } finally {
+      unmark();
+      restoreCur?.();
+      restoreWidgets(hidden);
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(vw * scale);
+    canvas.height = Math.round((isDoc ? scroller.scrollHeight : vh + extra) * scale);
+    const ctx = canvas.getContext('2d');
+    // No canvas → no way to mask: fail rather than leak masked content.
+    if (!ctx) throw new Error('No 2d context');
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (base) {
+      const bottom = Math.min(rect.bottom, vh);
+      const sy = (bottom / vh) * base.height;
+      // Viewport above the scroller's bottom edge, then what lies below it, moved down.
+      ctx.drawImage(base, 0, 0, base.width, sy, 0, 0, canvas.width, bottom * scale);
+      if (bottom < vh) {
+        ctx.drawImage(
+          base,
+          0,
+          sy,
+          base.width,
+          base.height - sy,
+          0,
+          (bottom + extra) * scale,
+          canvas.width,
+          (vh - bottom) * scale,
+        );
+      }
+    }
+    ctx.drawImage(long, rect.left * scale, rect.top * scale, long.width, long.height);
+    ctx.fillStyle = '#000';
+    for (const m of masks) {
+      // Rounded outwards: a masked pixel row too many beats one too few.
+      const x = Math.floor(m.x * scale);
+      const y = Math.floor(m.y * scale);
+      ctx.fillRect(
+        x,
+        y,
+        Math.ceil((m.x + m.width) * scale) - x,
+        Math.ceil((m.y + m.height) * scale) - y,
+      );
+    }
+    return canvas.toDataURL('image/png');
+  } finally {
+    scroller.scrollTo(scrollLeft, scrollTop);
+  }
+}

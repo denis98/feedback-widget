@@ -14,6 +14,7 @@ import { ShadowHost } from './ShadowHost.js';
 import { startAutoDiscovery } from './AutoDiscovery.js';
 import {
   captureScreenshot,
+  captureFullPage,
   isScreenCaptureSupported,
   prepareScreenCapture,
   releaseScreenCapture,
@@ -216,6 +217,19 @@ export function FeedbackProvider({
     },
     [selectedZone, screenshot, screenshotCursor, pixelPerfect, mask],
   );
+
+  // Whole page, beyond the viewport (DOM render; the share prompt is not needed).
+  const captureWholePage = useCallback(async () => {
+    setSelectedZone(null);
+    setPhase('capturing');
+    try {
+      const data = await captureFullPage({ cursor: screenshotCursor, ...(mask && { mask }) });
+      setScreenshots((prev) => [...prev, data]);
+    } catch (err) {
+      console.warn('[feedback-widget] Screenshot failed:', err);
+    }
+    setPhase('form');
+  }, [screenshotCursor, mask]);
 
   const openWidget = useCallback(() => {
     // Capture the page URL (and diagnostics) at the start of the feedback
@@ -422,6 +436,7 @@ export function FeedbackProvider({
       phase,
       openWidget,
       confirmSelection,
+      captureFullPage: () => void captureWholePage(),
       addAnotherScreenshot,
       skipSelection,
       closeWidget,
@@ -459,6 +474,7 @@ export function FeedbackProvider({
       phase,
       openWidget,
       confirmSelection,
+      captureWholePage,
       addAnotherScreenshot,
       skipSelection,
       closeWidget,
