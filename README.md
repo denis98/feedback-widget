@@ -113,8 +113,10 @@ plain HTML page; the React provider looks the same.
 
 2. **Selection** — the user drags a region or clicks an element (see
    [Selection modes](#selection-modes)). The bar at the bottom also offers
-   _Ganzer Bildschirm_, _Ohne Screenshot_, _Mit Timer_ (see [Timer](#timer))
-   and the _Pixelgenau_ checkbox.
+   _Ganzer Bildschirm_ (the visible part), _Ganze Seite_ (the whole page with
+   everything scrolled out of view; only shown when the page scrolls),
+   _Ohne Screenshot_, _Mit Timer_ (see [Timer](#timer)) and the _Pixelgenau_
+   checkbox.
 
    ![A region dragged over three table columns; the bar below offers Ganzer Bildschirm, Ohne Screenshot and Mit Timer](docs/images/02-selection.png)
 
@@ -505,6 +507,7 @@ function ReportButton() {
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `phase`                                     | `'idle' \| 'selecting' \| 'countdown' \| 'capturing' \| 'form'`                                                                                                                                                                                              |
 | `openWidget()`                              | Starts selection, or opens the form directly with `selectionMode="none"`.                                                                                                                                                                                    |
+| `captureFullPage()`                         | Captures the whole page (see `captureFullPage` below) and opens the form.                                                                                                                                                                                    |
 | `confirmSelection(zone?, clip?)`            | Captures (if screenshots are on) and opens the form. `zone` is a `ZoneInfo`; `clip` (`{ x, y, width, height }`, CSS px in the viewport) captures a free region instead. Without `zone` the current `selectedZone` is used; with neither, the whole viewport. |
 | `skipSelection()`                           | Opens the form without a screenshot.                                                                                                                                                                                                                         |
 | `addAnotherScreenshot()`                    | Back to selection; the draft is kept.                                                                                                                                                                                                                        |
@@ -548,7 +551,21 @@ captureScreenshot(options?: ScreenshotOptions): Promise<string> // PNG data URL
 | `cursor`       | `false` | Keep the mouse pointer in the image (matters with `pixelPerfect`; the DOM render draws none).                 |
 | `mask`         | `[]`    | Extra selectors to black out, on top of `[data-feedback-mask]` and password inputs.                           |
 
-The widget's own UI is hidden during the capture. Related:
+The widget's own UI is hidden during the capture.
+
+```ts
+captureFullPage(options?: { cursor?: boolean; mask?: string[] }): Promise<string>
+```
+
+Captures the whole page: the viewport with the page scroller's complete
+content in place of its visible part. The scroller is the document or, in app
+shells that scroll e.g. `main`, the largest scroll container
+(`findPageScroller()`); it is scrolled to the top for the capture and back
+afterwards. Always a DOM render; masks apply beyond the viewport too. Pages
+longer than 16384 device px are scaled down. Without a scroller it captures
+the viewport.
+
+Related:
 
 - `isScreenCaptureSupported()` — whether the browser offers the Screen Capture API.
 - `releaseScreenCapture()` — ends a screen share kept open between shots (the

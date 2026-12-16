@@ -1,9 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useFeedbackContext } from '../context/FeedbackContext.js';
 import { FeedbackModal } from './FeedbackModal.js';
 import { RegionSelector } from './RegionSelector.js';
-import { isScreenCaptureSupported } from '../utils/screenshot.js';
+import { findPageScroller, isScreenCaptureSupported } from '../utils/screenshot.js';
 import { format } from '../i18n.js';
 import type { Messages } from '../i18n.js';
 import type {
@@ -49,6 +49,7 @@ export function FeedbackWidget({ trigger }: FeedbackWidgetProps) {
     openWidget,
     cancelSelection,
     confirmSelection,
+    captureFullPage,
     skipSelection,
     config,
     selectedZone,
@@ -141,6 +142,12 @@ export function FeedbackWidget({ trigger }: FeedbackWidgetProps) {
       />
     );
 
+  // Offered only when the page scrolls, i.e. the viewport would cut it off.
+  const pageScrolls = useMemo(
+    () => phase === 'selecting' && config.screenshot && findPageScroller() !== null,
+    [phase, config.screenshot],
+  );
+
   // ── Selection bar (selecting phase) ────────────────────────────────────
   const selectionBar: ReactNode =
     phase === 'selecting' ? (
@@ -180,6 +187,15 @@ export function FeedbackWidget({ trigger }: FeedbackWidgetProps) {
             >
               {config.screenshot ? m.selection.fullScreen : m.selection.skip}
             </button>
+            {pageScrolls && (
+              <button
+                type="button"
+                onClick={captureFullPage}
+                style={selectionActionBtn(c.primary, c.onPrimary)}
+              >
+                {m.selection.fullPage}
+              </button>
+            )}
             {config.screenshot && (
               <button type="button" onClick={skipSelection} style={selectionActionBtn('#64748b')}>
                 {m.selection.withoutScreenshot}

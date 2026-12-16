@@ -14,7 +14,9 @@ export { buildPayload } from './utils/payload-builder.js';
 export { submitWithRetry, WebhookError } from './utils/retry.js';
 export { getCssPath } from './utils/css-selector.js';
 export {
+  captureFullPage,
   captureScreenshot,
+  findPageScroller,
   isScreenCaptureSupported,
   releaseScreenCapture,
   resolveTargetElement,
