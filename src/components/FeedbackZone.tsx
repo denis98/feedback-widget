@@ -10,8 +10,7 @@ interface FeedbackZoneProps {
 }
 
 export function FeedbackZone({ id, label, meta, children }: FeedbackZoneProps) {
-  const { registerZone, unregisterZone, phase, config, confirmSelection, selectedZone } =
-    useFeedbackContext();
+  const { registerZone, unregisterZone } = useFeedbackContext();
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -21,33 +20,9 @@ export function FeedbackZone({ id, label, meta, children }: FeedbackZoneProps) {
     return () => unregisterZone(id);
   }, [id, label, meta, registerZone, unregisterZone]);
 
-  const isSelecting =
-    phase === 'selecting' && (config.selectionMode === 'zone' || config.selectionMode === 'hybrid');
-
-  const isSelected = selectedZone?.id === id;
-
-  function handleClick(e: React.MouseEvent) {
-    if (!isSelecting) return;
-    e.stopPropagation();
-    confirmSelection({ id, label, ...(meta !== undefined && { meta }) });
-  }
-
+  // Outline and click while selecting are handled in RegionSelector.
   return (
-    <div
-      ref={ref}
-      data-feedback-zone={id}
-      data-feedback-label={label}
-      onClick={isSelecting ? handleClick : undefined}
-      style={
-        isSelecting
-          ? {
-              outline: isSelected ? '2px solid #22c55e' : '2px dashed #60a5fa',
-              outlineOffset: '3px',
-              cursor: 'crosshair',
-            }
-          : undefined
-      }
-    >
+    <div ref={ref} data-feedback-zone={id} data-feedback-label={label}>
       {children}
     </div>
   );

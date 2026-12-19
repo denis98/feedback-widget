@@ -17,12 +17,16 @@ npm run storybook    # interactive playground at :6006
 Please make sure the full check suite passes:
 
 ```bash
+npm run lint
+npm run format:check
 npm run typecheck
 npm test
 npm run build
 ```
 
 - Keep the public API typed and documented (see `src/types.ts`).
+- Document new options in `docs/configuration.md`; the README stays an overview.
+- User-facing strings belong in `src/i18n.ts`, in every language pack.
 - Add or update tests for any behavior change (`test/`).
 - The default build externalizes `modern-screenshot`. Use
   `npm run build:vendored` only when producing a self-contained bundle for
@@ -35,6 +39,6 @@ they make changelog generation straightforward.
 
 ## Releasing
 
-Releases are versioned with [Changesets](https://github.com/changesets/changesets).
-Add a changeset with `npx changeset` describing your change; the release
-workflow publishes to npm on merge to `main`.
+1. Move the entries under `[Unreleased]` in `CHANGELOG.md` to the new version.
+2. Set the version with `npm version <version> --no-git-tag-version` and open a
+   `chore: release <version>` PR.

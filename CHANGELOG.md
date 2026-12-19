@@ -5,6 +5,29 @@ to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `locale` accepts regional tags (`de-AT` → `de`), so `navigator.language`
+  can be passed directly.
+- New messages `form.namePlaceholder` and `form.emailPlaceholder`.
+
+### Changed
+- README shortened to an overview; details moved to `docs/`.
+- Of nested zones, the innermost one is selected.
+
+### Fixed
+- Screenshots (except _Pixel-perfect_) were shifted by up to 8 px on pages
+  whose `body` margin is not the browser default. The edge of a masked element
+  could stay readable, and selections were cut off on the right and bottom.
+- The `collectContact` inputs were labelled in German in every language; they
+  now use `locale` / `messages`.
+- Zones from `data-feedback-zone` attributes could not be clicked: in `zone`
+  mode nothing happened, in `hybrid` mode the area was dead. They are now
+  outlined and selectable like `<FeedbackZone>`.
+- Clicking a zone no longer also activates the button or link underneath.
+- `user`, `fields` and `types` changed after mounting (e.g. `update({ user })`
+  after login) now reach the form; before, inputs stayed empty and closing an
+  untouched form asked to discard it.
+
 ## [0.8.0] - 2026-12-16
 
 ### Added

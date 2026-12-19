@@ -100,10 +100,12 @@ export interface Messages {
     submitting: string;
     /** Prefix for the affected page URL (e.g. shown as `Page: <url>`). */
     pageLabel: string;
-    /** Prefix for the submitter's name appended to the description. */
+    /** Label of the `collectContact` name field; also prefixes the name in the description. */
     nameLabel: string;
-    /** Prefix for the submitter's email appended to the description. */
+    namePlaceholder: string;
+    /** Label of the `collectContact` email field; also prefixes the email in the description. */
     emailLabel: string;
+    emailPlaceholder: string;
   };
   success: { heading: string; message: string; close: string };
   /** Shown when the feedback was saved for sending later (offline). */
@@ -195,7 +197,9 @@ const en: Messages = {
     submitting: 'Sending…',
     pageLabel: 'Page',
     nameLabel: 'Name',
+    namePlaceholder: 'Your name',
     emailLabel: 'Email',
+    emailPlaceholder: 'you@example.com',
   },
   success: {
     heading: 'Thank you!',
@@ -291,7 +295,9 @@ const de: Messages = {
     submitting: 'Wird gesendet…',
     pageLabel: 'Seite',
     nameLabel: 'Name',
+    namePlaceholder: 'Dein Name',
     emailLabel: 'E-Mail',
+    emailPlaceholder: 'du@example.com',
   },
   success: {
     heading: 'Danke!',
@@ -343,11 +349,12 @@ function deepMerge<T>(base: T, overrides?: DeepPartial<T>): T {
 
 /**
  * Resolve the active message dictionary: start from the built-in pack for
- * `locale` (falling back to English for unknown locales), then deep-merge the
- * host app's `overrides` on top.
+ * `locale` (regional tags like `de-AT` use their language, unknown locales
+ * English), then deep-merge the host app's `overrides` on top.
  */
 export function resolveMessages(locale: string, overrides?: DeepPartial<Messages>): Messages {
-  const base = builtinMessages[locale] ?? builtinMessages['en']!;
+  const language = locale.toLowerCase().split('-')[0]!;
+  const base = builtinMessages[locale] ?? builtinMessages[language] ?? builtinMessages['en']!;
   return deepMerge(base, overrides);
 }
 

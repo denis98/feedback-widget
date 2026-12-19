@@ -201,14 +201,14 @@ export interface FeedbackProviderConfig {
   /** Colour overrides for dark mode (`theme="dark"`, or `auto` on a dark system). */
   darkColors?: Partial<FeedbackColors>;
   /**
-   * Selects the built-in message pack: `'en'` (default) or `'de'`. Unknown
-   * locales fall back to English. Combine with `messages` to add languages.
+   * Selects the built-in message pack: `'en'` (default) or `'de'`. Regional
+   * tags work too (`'de-AT'`, `navigator.language`); unknown locales fall back
+   * to English. Combine with `messages` to add languages.
    */
   locale?: string;
   /**
-   * Override individual UI strings (deep-merged onto the `locale` pack). Pass a
-   * full {@link Messages} object under a new key — or just the strings you want
-   * to change — to localize or rebrand the widget.
+   * Override UI strings (deep-merged onto the `locale` pack): just the ones you
+   * want to change, or a full {@link Messages} object for another language.
    */
   messages?: DeepPartial<Messages>;
   /**
