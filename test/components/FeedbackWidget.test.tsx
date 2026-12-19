@@ -329,6 +329,48 @@ describe('FeedbackWidget', () => {
     expect(screen.getByRole('button', { name: /submit/i })).not.toBeDisabled();
   });
 
+  test('contact fields follow the locale and messages', async () => {
+    const props = { selectionMode: 'none', collectContact: true } as const;
+    const user = userEvent.setup();
+    const { unmount } = renderWidget(props);
+    await openTrigger(user);
+    expect(screen.getByLabelText(/^Email/)).toHaveAttribute('placeholder', 'you@example.com');
+    expect(screen.getByLabelText(/^Name/)).toHaveAttribute('placeholder', 'Your name');
+    unmount();
+
+    renderWidget({ ...props, locale: 'de', messages: { form: { emailLabel: 'Mail' } } });
+    await user.hover(screen.getByRole('button', { name: 'Feedback öffnen' }));
+    await user.click(await screen.findByRole('button', { name: 'Feedback: Fehler melden' }));
+    expect(screen.getByLabelText(/^Mail/)).toHaveAttribute('placeholder', 'du@example.com');
+    expect(screen.getByLabelText(/^Name/)).toHaveAttribute('placeholder', 'Dein Name');
+  });
+
+  test('user and types set after mounting reach the form; it still closes without asking', async () => {
+    const user = userEvent.setup();
+    const ui = (props: Partial<Parameters<typeof FeedbackProvider>[0]>) => (
+      <FeedbackProvider
+        shadowDom={false}
+        webhookUrl="http://test/webhook"
+        selectionMode="none"
+        collectContact
+        trigger={({ open }) => <button onClick={open}>Report</button>}
+        {...props}
+      >
+        <div />
+      </FeedbackProvider>
+    );
+    const { rerender } = render(ui({}));
+    rerender(ui({ user: { name: 'Ada' }, types: ['feature', 'general'] }));
+    await user.click(screen.getByText('Report'));
+    expect(screen.getByLabelText(/^Name/)).toHaveValue('Ada');
+    expect(screen.getByRole('button', { name: /feature request/i })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await user.click(screen.getByRole('button', { name: /close feedback/i }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   test('selectionMode=none skips directly to form', async () => {
     const user = userEvent.setup();
     renderWidget({ selectionMode: 'none' });
