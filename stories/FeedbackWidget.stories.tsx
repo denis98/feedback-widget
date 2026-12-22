@@ -169,7 +169,7 @@ function MenuDemo() {
   return (
     <div style={{ padding: '40px', position: 'relative' }}>
       <h2>Timer</h2>
-      <p>Start “Mit Timer”, then open the menu before the countdown ends.</p>
+      <p>Start “With timer”, then open the menu before the countdown ends.</p>
       <button onClick={() => setOpen((o) => !o)} onBlur={() => setOpen(false)}>
         Actions ▾
       </button>
@@ -200,7 +200,7 @@ function MenuDemo() {
 export const Timer: Story = {
   name: 'Timer (simple)',
   render: () => (
-    <FeedbackProvider webhookUrl={ECHO_URL} screenshot={true} locale="de">
+    <FeedbackProvider webhookUrl={ECHO_URL} screenshot={true}>
       <MenuDemo />
     </FeedbackProvider>
   ),
@@ -209,7 +209,7 @@ export const Timer: Story = {
 export const TimerExpert: Story = {
   name: 'Timer (expert: ⌥⇧S / ⌥⇧T)',
   render: () => (
-    <FeedbackProvider webhookUrl={ECHO_URL} screenshot={true} locale="de" captureUi="expert">
+    <FeedbackProvider webhookUrl={ECHO_URL} screenshot={true} captureUi="expert">
       <MenuDemo />
     </FeedbackProvider>
   ),

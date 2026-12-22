@@ -16,6 +16,11 @@ describe('i18n', () => {
     expect(resolveMessages('fr').form.submit).toBe('Submit');
   });
 
+  test('regional tags use their language pack', () => {
+    expect(resolveMessages('de-AT').form.submit).toBe('Absenden');
+    expect(resolveMessages('en-GB').form.submit).toBe('Submit');
+  });
+
   test('overrides are deep-merged onto the locale pack', () => {
     const m = resolveMessages('de', { form: { submit: 'Abschicken' } });
     // Overridden key changes…
