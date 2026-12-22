@@ -5,6 +5,8 @@ to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-22
+
 ### Added
 - `locale` accepts regional tags (`de-AT` → `de`), so `navigator.language`
   can be passed directly.
