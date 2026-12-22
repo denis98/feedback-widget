@@ -11,6 +11,9 @@ to [Semantic Versioning](https://semver.org/).
 - New messages `form.namePlaceholder` and `form.emailPlaceholder`.
 
 ### Changed
+- _Pixel-perfect_: the browser asks once per page load instead of once per
+  feedback. The tab stays shared after the feedback is closed, until the
+  checkbox is unticked, sharing is stopped in the browser or the page reloads.
 - README shortened to an overview; details moved to `docs/`.
 - Of nested zones, the innermost one is selected.
 

@@ -114,9 +114,11 @@ export function FeedbackProvider({
     };
   }, [offlineQueue, webhookUrl, secret]);
 
-  // Opt-in Screen Capture (one permission prompt per feedback session).
+  // Opt-in Screen Capture. Browsers must not remember this permission, so the
+  // share stays open across feedbacks (one prompt per page load) and ends when
+  // the option is switched off or the provider unmounts.
   const [pixelPerfect, setPixelPerfect] = useState(false);
-  useEffect(() => releaseScreenCapture, []);
+  useEffect(() => (pixelPerfect ? releaseScreenCapture : undefined), [pixelPerfect]);
 
   const resolvedMessages = useMemo(() => resolveMessages(locale, messages), [locale, messages]);
 
@@ -317,7 +319,6 @@ export function FeedbackProvider({
   }, []);
 
   const closeWidget = useCallback(() => {
-    releaseScreenCapture();
     setPhase('idle');
     setSelectedZone(null);
     setDraftTitle('');
