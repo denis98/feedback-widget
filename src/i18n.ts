@@ -147,7 +147,8 @@ const en: Messages = {
     skip: 'Skip',
     withoutScreenshot: 'Without screenshot',
     pixelPerfect: 'Pixel-perfect',
-    pixelPerfectHint: 'Exact capture of the tab. The browser asks once for permission.',
+    pixelPerfectHint:
+      'Exact capture of the tab. The browser asks once, then the tab stays shared until you untick this or reload the page.',
     selected: '{label} selected',
     continue: 'Continue →',
     clearSelection: 'Clear selection',
@@ -243,7 +244,8 @@ const de: Messages = {
     skip: 'Überspringen',
     withoutScreenshot: 'Ohne Screenshot',
     pixelPerfect: 'Pixelgenau',
-    pixelPerfectHint: 'Exakte Aufnahme des Tabs. Der Browser fragt einmal nach der Freigabe.',
+    pixelPerfectHint:
+      'Exakte Aufnahme des Tabs. Der Browser fragt einmal, danach bleibt der Tab freigegeben, bis du den Haken entfernst oder die Seite neu lädst.',
     selected: '{label} ausgewählt',
     continue: 'Weiter →',
     clearSelection: 'Auswahl entfernen',
