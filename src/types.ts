@@ -326,7 +326,7 @@ export interface FeedbackContextValue {
    * Survives SPA navigation between opening and submitting.
    */
   pageUrl: string;
-  /** Capture via the Screen Capture API (exact, one permission prompt) instead of the DOM render. */
+  /** Capture via the Screen Capture API (exact, one permission prompt per page load) instead of the DOM render. */
   pixelPerfect: boolean;
   setPixelPerfect: (on: boolean) => void;
   /**

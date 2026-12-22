@@ -99,8 +99,9 @@ Related:
 
 - `isScreenCaptureSupported()` — whether the browser offers the Screen Capture API.
 - `releaseScreenCapture()` — ends a screen share kept open between shots (the
-  browser's sharing indicator goes away). The widget calls it on close; call it
-  yourself if you used `pixelPerfect` outside the widget.
+  browser's sharing indicator goes away). The widget calls it when _Pixel-perfect_ is
+  unticked and on unmount; call it yourself to end the share earlier or if you
+  used `pixelPerfect` outside the widget.
 - `resolveTargetElement(zoneId, cssPath, zones)` — finds the element for a
   `ZoneInfo`: registered zone, then `[data-feedback-zone]`, then the CSS path.
   Returns `undefined` if none is in the page.

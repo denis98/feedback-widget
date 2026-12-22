@@ -11,8 +11,11 @@ Set `screenshot` to enable them. There are two ways an image is taken:
    Canvas/WebGL, cross-origin iframes or some fonts can come out differently.
 2. **Pixel-perfect** (checkbox in the selection bar, Chrome/Edge only): the Screen
    Capture API (`getDisplayMedia` + `preferCurrentTab`) grabs a real frame of
-   the tab. The browser asks once; the share stays open for further images and
-   ends when the feedback is sent or closed. Falls back to 1. when denied.
+   the tab. The browser asks once per page load: it must not remember this
+   permission, so the share stays open for further images and feedbacks. It ends
+   when the user unticks the checkbox, stops it in the browser or reloads the
+   page; until then the browser shows that the tab is shared. Falls back to 1.
+   when denied.
 
 Off-screen elements are scrolled into view first.
 
