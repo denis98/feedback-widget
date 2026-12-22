@@ -9,12 +9,20 @@ to [Semantic Versioning](https://semver.org/).
 - `locale` accepts regional tags (`de-AT` → `de`), so `navigator.language`
   can be passed directly.
 - New messages `form.namePlaceholder` and `form.emailPlaceholder`.
+- Entry `@denis98/feedback-widget/formatters`: the formatters without React, for
+  use on the server.
 
 ### Changed
 - README shortened to an overview; details moved to `docs/`.
 - Of nested zones, the innermost one is selected.
 
 ### Fixed
+- Next.js App Router: the widget can be imported in server components such as
+  `app/layout.tsx` (`"use client"` was missing).
+- Touch screens: drawing a region scrolled the page instead. One finger now
+  draws, two fingers scroll.
+- Narrow screens: the selection bar ran off both edges, with _With timer_ and
+  the cancel button out of reach. It now wraps, with larger buttons on touch.
 - Screenshots (except _Pixel-perfect_) were shifted by up to 8 px on pages
   whose `body` margin is not the browser default. The edge of a masked element
   could stay readable, and selections were cut off on the right and bottom.

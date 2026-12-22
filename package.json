@@ -21,6 +21,16 @@
         "default": "./dist/index.cjs"
       }
     },
+    "./formatters": {
+      "import": {
+        "types": "./dist/formatters.d.ts",
+        "default": "./dist/formatters.js"
+      },
+      "require": {
+        "types": "./dist/formatters.d.cts",
+        "default": "./dist/formatters.cjs"
+      }
+    },
     "./standalone": "./dist/feedback-widget.global.js"
   },
   "files": [
