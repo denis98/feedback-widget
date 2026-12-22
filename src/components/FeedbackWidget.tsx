@@ -33,9 +33,15 @@ const BAR_STYLE: React.CSSProperties = {
   transform: 'translateX(-50%)',
   zIndex: 9998,
   display: 'flex',
+  flexWrap: 'wrap',
   alignItems: 'center',
+  justifyContent: 'center',
+  // max-content: `left: 50%` would otherwise limit the bar to half the screen.
+  width: 'max-content',
+  maxWidth: 'calc(100vw - 24px)',
+  boxSizing: 'border-box',
   padding: '10px 20px',
-  borderRadius: '999px',
+  borderRadius: '24px',
   color: '#ffffff',
   fontFamily: 'system-ui, -apple-system, sans-serif',
   fontSize: '14px',
@@ -148,13 +154,31 @@ export function FeedbackWidget({ trigger }: FeedbackWidgetProps) {
     [phase, config.screenshot],
   );
 
+  // Too narrow for the bar to fit on one line.
+  const narrow = phase === 'selecting' && window.innerWidth < 640;
+
+  // Simple view: explain the timer above the bar while nothing is selected.
+  // Not on phones, where it would cover the area to select from.
+  const timerHelp: ReactNode =
+    config.screenshot && !expert && !selectedZone && !narrow ? (
+      <div style={HELP_BUBBLE}>
+        <strong style={{ display: 'block', marginBottom: '4px' }}>
+          {m.selection.timerHelpTitle}
+        </strong>
+        {format(m.selection.timerHelp, { s: timerSeconds })}
+      </div>
+    ) : null;
+
   // ── Selection bar (selecting phase) ────────────────────────────────────
   const selectionBar: ReactNode =
     phase === 'selecting' ? (
       <div data-feedback-widget style={{ ...barStyle, gap: '12px' }}>
+        {timerHelp}
         {selectedZone ? (
           <>
-            <span>{format(m.selection.selected, { label: selectedZone.label })}</span>
+            <span style={barText(narrow)}>
+              {format(m.selection.selected, { label: selectedZone.label })}
+            </span>
             <button
               ref={barActionRef}
               type="button"
@@ -173,7 +197,7 @@ export function FeedbackWidget({ trigger }: FeedbackWidgetProps) {
           </>
         ) : (
           <>
-            <span>{m.selection.prompt}</span>
+            <span style={barText(narrow)}>{m.selection.prompt}</span>
             <button
               ref={barActionRef}
               type="button"
@@ -203,7 +227,7 @@ export function FeedbackWidget({ trigger }: FeedbackWidgetProps) {
             )}
             {config.screenshot && (
               <>
-                <span aria-hidden="true" style={BAR_DIVIDER} />
+                {!narrow && <span aria-hidden="true" style={BAR_DIVIDER} />}
                 {expert ? (
                   <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                     <button
@@ -259,23 +283,15 @@ export function FeedbackWidget({ trigger }: FeedbackWidgetProps) {
             color: '#94a3b8',
             cursor: 'pointer',
             fontSize: '16px',
-            padding: '0 4px',
+            minWidth: isTouch() ? '40px' : '24px',
+            minHeight: isTouch() ? '40px' : '24px',
+            padding: 0,
             lineHeight: 1,
+            ...(narrow && { position: 'absolute', top: '2px', right: '4px' }),
           }}
         >
           ✕
         </button>
-      </div>
-    ) : null;
-
-  // Simple view: explain the timer above the bar while nothing is selected.
-  const timerHelp: ReactNode =
-    phase === 'selecting' && config.screenshot && !expert && !selectedZone ? (
-      <div data-feedback-widget style={HELP_BUBBLE}>
-        <strong style={{ display: 'block', marginBottom: '4px' }}>
-          {m.selection.timerHelpTitle}
-        </strong>
-        {format(m.selection.timerHelp, { s: timerSeconds })}
       </div>
     ) : null;
 
@@ -289,6 +305,7 @@ export function FeedbackWidget({ trigger }: FeedbackWidgetProps) {
         style={{
           ...barStyle,
           gap: '14px',
+          flexWrap: 'nowrap',
           padding: expert ? '8px 10px 8px 8px' : '10px 12px 10px 10px',
           pointerEvents: 'none',
         }}
@@ -299,7 +316,9 @@ export function FeedbackWidget({ trigger }: FeedbackWidgetProps) {
           size={expert ? 34 : 44}
           color={c.primary}
         />
-        <span style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+        <span
+          style={{ display: 'flex', flexDirection: 'column', gap: '2px', whiteSpace: 'normal' }}
+        >
           {!expert && <strong>{m.countdown.prompt}</strong>}
           <span style={{ color: expert ? '#fff' : '#cbd5e1' }}>
             {format(m.countdown.remaining, { s: countdown })} · {m.countdown.escCancel}
@@ -326,7 +345,6 @@ export function FeedbackWidget({ trigger }: FeedbackWidgetProps) {
   return (
     <>
       {triggerElement}
-      {timerHelp}
       {selectionBar}
       {countdownBar}
       {capturingBar}
@@ -521,6 +539,19 @@ function shortcut(key: string): string {
   return IS_MAC ? `⌥⇧${key}` : `Alt+Shift+${key}`;
 }
 
+/** Touch as the main input: buttons need finger-sized targets. */
+function isTouch(): boolean {
+  return window.matchMedia?.('(pointer: coarse)').matches ?? false;
+}
+
+/** Text in the selection bar; when narrow, on its own line beside the ✕. */
+function barText(narrow: boolean): React.CSSProperties {
+  return {
+    whiteSpace: 'normal',
+    ...(narrow && { width: '100%', padding: '0 24px', textAlign: 'center' }),
+  };
+}
+
 const BAR_DIVIDER: React.CSSProperties = {
   width: '1px',
   alignSelf: 'stretch',
@@ -548,11 +579,13 @@ const BAR_SELECT: React.CSSProperties = {
 };
 
 const HELP_BUBBLE: React.CSSProperties = {
-  position: 'fixed',
-  bottom: '84px',
+  position: 'absolute',
+  bottom: 'calc(100% + 14px)',
   left: '50%',
   transform: 'translateX(-50%)',
-  zIndex: 9998,
+  boxSizing: 'border-box',
+  width: 'max-content',
+  whiteSpace: 'normal',
   maxWidth: 'min(520px, calc(100vw - 32px))',
   padding: '12px 16px',
   borderRadius: '12px',
@@ -612,7 +645,7 @@ function CountdownRing({
 
 function selectionActionBtn(bg: string, fg = '#fff'): React.CSSProperties {
   return {
-    padding: '5px 12px',
+    padding: isTouch() ? '11px 14px' : '5px 12px',
     borderRadius: '6px',
     border: 'none',
     backgroundColor: bg,
