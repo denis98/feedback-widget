@@ -30,7 +30,12 @@ renders the description. They remain available structured in `user` /
 `context.url` too.
 
 `formatters` (`toMarkdown`, `toPlainText`, `toHTML`) turn a payload into ticket
-text, e.g. on your server.
+text, e.g. on your server. Import them there from their own entry, which does
+not load React:
+
+```ts
+import { formatters } from '@denis98/feedback-widget/formatters';
+```
 
 ## Response
 

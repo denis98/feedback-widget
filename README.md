@@ -61,6 +61,13 @@ A few options you are likely to want next:
 >
 ```
 
+### Next.js
+
+`FeedbackProvider` can go straight into a server component such as
+`app/layout.tsx`. Options that are functions (`beforeSend`, `onSuccess`,
+`trigger`, …) cannot be passed from there: put the provider into your own
+`'use client'` component then.
+
 ### Without React
 
 Apps without React (Vue, Angular, server-rendered pages) mount the widget with
@@ -109,7 +116,7 @@ The instance has `open()`, `close()`, `update(options)` and `destroy()`.
    _Whole screen_ (the visible part), _Whole page_ (the whole page with
    everything scrolled out of view; only shown when the page scrolls),
    _Without screenshot_, _With timer_ (see [Timer](docs/screenshots.md#timer)) and the _Pixel-perfect_
-   checkbox.
+   checkbox. On touch screens one finger draws the region, two fingers scroll.
 
    ![A region dragged over three table columns; the bar below offers Whole screen, Without screenshot and With timer](docs/images/02-selection.png)
 

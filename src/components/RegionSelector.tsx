@@ -95,9 +95,22 @@ export function RegionSelector() {
       highlighted = el;
     }
 
+    function stopDrag() {
+      dragRef.current.dragging = false;
+      setRect(null);
+    }
+
+    // Keeps the page from scrolling under a one-finger selection. Not done with
+    // `touch-action`, which would also rule out scrolling with two fingers.
+    function onTouchMove(e: TouchEvent) {
+      if (dragRef.current.dragging && e.cancelable) e.preventDefault();
+    }
+
     function onPointerDown(e: PointerEvent) {
       const target = e.target as HTMLElement;
       if (isWidget(target)) return;
+      // A second finger scrolls or zooms the page instead of selecting.
+      if (e.isPrimary === false) return stopDrag();
       e.preventDefault();
       dragRef.current = { startX: e.clientX, startY: e.clientY, dragging: true, moved: false };
     }
@@ -201,6 +214,8 @@ export function RegionSelector() {
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('pointermove', onPointerMove, true);
     document.addEventListener('pointerup', onPointerUp, true);
+    document.addEventListener('pointercancel', stopDrag, true);
+    document.addEventListener('touchmove', onTouchMove, { capture: true, passive: false });
 
     return () => {
       highlight(null);
@@ -208,6 +223,8 @@ export function RegionSelector() {
       document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('pointermove', onPointerMove, true);
       document.removeEventListener('pointerup', onPointerUp, true);
+      document.removeEventListener('pointercancel', stopDrag, true);
+      document.removeEventListener('touchmove', onTouchMove, true);
     };
   }, [
     isActive,

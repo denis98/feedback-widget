@@ -25,6 +25,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # Next.js server components need the directive; bundlers drop it silently.
+      - run: head -c 100 dist/index.js | grep '"use client"' && head -c 100 dist/index.cjs | grep '"use client"'
       # Validate package.json exports / types resolution.
       - run: npx publint
       # Informational: type resolution across module systems (non-blocking;
