@@ -532,6 +532,7 @@ async function captureViaModernScreenshot(cursor: boolean): Promise<string> {
       },
       width: window.innerWidth,
       height: window.innerHeight,
+      style: bodyBox(),
     });
   } finally {
     pruned.cleanup();
@@ -539,6 +540,18 @@ async function captureViaModernScreenshot(cursor: boolean): Promise<string> {
     restoreCur?.();
     restoreWidgets(hidden);
   }
+}
+
+/**
+ * modern-screenshot drops the root's margins, so the browser's 8px default
+ * would shift the page under the masks and the crop. Render body where it is.
+ */
+export function bodyBox(): { margin: string; width: string } {
+  const { marginTop, marginRight, marginBottom, marginLeft } = getComputedStyle(document.body);
+  return {
+    margin: `${marginTop} ${marginRight} ${marginBottom} ${marginLeft}`,
+    width: `${document.body.getBoundingClientRect().width}px`,
+  };
 }
 
 /**
@@ -835,7 +848,7 @@ export async function captureFullPage(
           backgroundColor: background,
           width: rect.width,
           height: scroller.scrollHeight,
-          style: { overflow: 'visible', maxHeight: 'none' },
+          style: { overflow: 'visible', maxHeight: 'none', ...(isDoc && bodyBox()) },
           onCloneEachNode: applyScrollOffset,
         }),
       );

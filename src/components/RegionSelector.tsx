@@ -2,6 +2,7 @@ import React, { useEffect, useCallback, useRef, useState } from 'react';
 import { useFeedbackContext } from '../context/FeedbackContext.js';
 import { getCssPath } from '../utils/css-selector.js';
 import { format } from '../i18n.js';
+import type { ZoneRegistration } from '../types.js';
 
 /**
  * Selection during the 'selecting' phase. Supports two gestures:
@@ -12,6 +13,8 @@ import { format } from '../i18n.js';
  *
  * Active for selectionMode 'pixel' | 'hybrid' | 'region'. In 'region' mode only
  * dragging is offered; in 'hybrid' mode zones take priority over element clicks.
+ * Also outlines zones and handles clicks on them ('zone' | 'hybrid'), whether
+ * they come from <FeedbackZone> or from `data-feedback-zone` attributes.
  */
 
 const DRAG_THRESHOLD = 6;
@@ -24,7 +27,7 @@ interface DragState {
 }
 
 export function RegionSelector() {
-  const { phase, config, confirmSelection, zones } = useFeedbackContext();
+  const { phase, config, confirmSelection, zones, selectedZone } = useFeedbackContext();
 
   const isActive =
     phase === 'selecting' &&
@@ -32,18 +35,38 @@ export function RegionSelector() {
       config.selectionMode === 'hybrid' ||
       config.selectionMode === 'region');
 
+  const zonesSelectable = config.selectionMode === 'zone' || config.selectionMode === 'hybrid';
+
   const [rect, setRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const dragRef = useRef<DragState>({ startX: 0, startY: 0, dragging: false, moved: false });
 
   const getZoneForElement = useCallback(
     (el: Element) => {
+      // Nested zones: the innermost one wins.
+      let found: ZoneRegistration | null = null;
       for (const zone of zones.values()) {
-        if (zone.element.contains(el)) return zone;
+        if (zone.element.contains(el) && (!found || found.element.contains(zone.element))) {
+          found = zone;
+        }
       }
-      return null;
+      return found;
     },
     [zones],
   );
+
+  // Outline the zones while selecting.
+  const selectedId = selectedZone?.id;
+  useEffect(() => {
+    if (phase !== 'selecting' || !zonesSelectable) return;
+    const restore = [...zones.values()].map(({ id, element: { style } }) => {
+      const { outline, outlineOffset, cursor } = style;
+      style.outline = id === selectedId ? '2px solid #22c55e' : '2px dashed #60a5fa';
+      style.outlineOffset = '3px';
+      style.cursor = 'crosshair';
+      return () => Object.assign(style, { outline, outlineOffset, cursor });
+    });
+    return () => restore.forEach((r) => r());
+  }, [phase, zonesSelectable, zones, selectedId]);
 
   useEffect(() => {
     if (!isActive) return;
@@ -148,7 +171,7 @@ export function RegionSelector() {
       const target = e.target as HTMLElement;
       if (isWidget(target)) return;
       const zone = config.selectionMode === 'hybrid' ? getZoneForElement(target) : null;
-      if (zone) return; // zone handles its own click
+      if (zone) return; // selected by the click handler below
       const r = target.getBoundingClientRect();
       const cssPath = getCssPath(target);
       highlight(null);
@@ -204,22 +227,26 @@ export function RegionSelector() {
   }, [phase]);
   useEffect(() => {
     const mode = config.selectionMode;
-    // Only the pointer-based selection modes hijack clicks; in 'zone'/'none'
-    // mode FeedbackZone's own onClick must keep working.
-    if (mode !== 'pixel' && mode !== 'hybrid' && mode !== 'region') return;
+    if (mode === 'none') return;
     function onClickCapture(e: MouseEvent) {
       const p = phaseRef.current;
       if (p !== 'selecting' && p !== 'capturing') return;
       const target = e.target as HTMLElement;
       if (target.closest?.('[data-feedback-widget]')) return;
-      // In hybrid mode, let clicks on zones reach their FeedbackZone handler.
-      if (mode === 'hybrid' && target.closest?.('[data-feedback-zone]')) return;
+      const zone = zonesSelectable ? getZoneForElement(target) : null;
+      // In zone mode the page around the zones stays usable.
+      if (mode === 'zone' && !zone) return;
       e.preventDefault();
       e.stopPropagation();
+      // A drag that ends on a zone also fires a click; the region is taken already.
+      if (zone && p === 'selecting' && !dragRef.current.moved) {
+        const { id, label, meta } = zone;
+        confirmSelection({ id, label, ...(meta !== undefined && { meta }) });
+      }
     }
     document.addEventListener('click', onClickCapture, true);
     return () => document.removeEventListener('click', onClickCapture, true);
-  }, [config.selectionMode]);
+  }, [config.selectionMode, zonesSelectable, getZoneForElement, confirmSelection]);
 
   if (!rect) return null;
   return (

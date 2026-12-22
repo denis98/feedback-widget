@@ -1,6 +1,7 @@
 import { afterEach, describe, it, test, expect } from 'vitest';
 import {
   applyScrollOffset,
+  bodyBox,
   collectMaskRects,
   subtractRects,
   maskRectsInCrop,
@@ -9,6 +10,12 @@ import {
   markOffscreen,
   markScrollOffsets,
 } from '../../src/utils/screenshot.js';
+
+test('bodyBox passes the real body margin to the DOM render', () => {
+  document.body.style.margin = '0px 4px';
+  expect(bodyBox().margin).toBe('0px 4px 0px 4px');
+  document.body.style.margin = '';
+});
 
 describe('computeCropRect', () => {
   it('maps a region 1:1 when frame matches the viewport (DPR 1)', () => {

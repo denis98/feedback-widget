@@ -73,7 +73,9 @@ export function FeedbackProvider({
   // during capture and SPA page navigation between captures.
   const firstType =
     (types[0] && (typeof types[0] === 'string' ? types[0] : types[0].id)) ?? 'general';
-  const [draftType, setDraftType] = useState<FeedbackType>(firstType);
+  // Only the submitter's choice is stored, so a changed `types` prop applies.
+  const [pickedType, setDraftType] = useState<FeedbackType | null>(null);
+  const draftType = pickedType ?? firstType;
   const [draftTitle, setDraftTitle] = useState('');
   const [draftDescription, setDraftDescription] = useState('');
   const [screenshots, setScreenshots] = useState<string[]>([]);
@@ -116,40 +118,43 @@ export function FeedbackProvider({
   const [pixelPerfect, setPixelPerfect] = useState(false);
   useEffect(() => releaseScreenCapture, []);
 
+  const resolvedMessages = useMemo(() => resolveMessages(locale, messages), [locale, messages]);
+
   // Flexible form schema: optional contact fields (sugar) + app-defined fields.
   const resolvedFields = useMemo<FeedbackField[]>(() => {
     const contact: FeedbackField[] = collectContact
       ? [
           {
             name: 'name',
-            label: 'Name',
+            label: resolvedMessages.form.nameLabel,
             type: 'text',
             mapTo: 'name',
-            placeholder: 'Dein Name',
+            placeholder: resolvedMessages.form.namePlaceholder,
             defaultValue: user?.name ?? '',
           },
           {
             name: 'email',
-            label: 'E-Mail',
+            label: resolvedMessages.form.emailLabel,
             type: 'email',
             mapTo: 'email',
-            placeholder: 'du@example.com',
+            placeholder: resolvedMessages.form.emailPlaceholder,
             defaultValue: user?.email ?? '',
           },
         ]
       : [];
     return [...contact, ...fields];
-  }, [collectContact, fields, user]);
+  }, [collectContact, fields, user, resolvedMessages]);
 
-  const initialFieldValues = useCallback((): Record<string, string> => {
-    const v: Record<string, string> = {};
-    for (const f of resolvedFields) v[f.name] = f.defaultValue ?? '';
+  // Only edits are stored, so defaults that arrive later (e.g. `user` after
+  // login) still prefill the form.
+  const [editedFields, setEditedFields] = useState<Record<string, string>>({});
+  const fieldValues = useMemo(() => {
+    const v = { ...editedFields };
+    for (const f of resolvedFields) v[f.name] ??= f.defaultValue ?? '';
     return v;
-  }, [resolvedFields]);
-
-  const [fieldValues, setFieldValues] = useState<Record<string, string>>(initialFieldValues);
+  }, [editedFields, resolvedFields]);
   const setFieldValue = useCallback((name: string, value: string) => {
-    setFieldValues((prev) => ({ ...prev, [name]: value }));
+    setEditedFields((prev) => ({ ...prev, [name]: value }));
   }, []);
 
   // Always-current zones map for capture invoked from event handlers.
@@ -178,8 +183,13 @@ export function FeedbackProvider({
   // Auto-discovery via MutationObserver
   useEffect(() => {
     if (!autoDiscovery) return;
-    return startAutoDiscovery(document, registerZone, unregisterZone);
-  }, [autoDiscovery, registerZone, unregisterZone]);
+    // A <FeedbackZone> is found here too: keep its own registration (with meta).
+    const registerFound = (zone: ZoneRegistration) =>
+      setZones((prev) =>
+        prev.get(zone.id)?.element === zone.element ? prev : new Map(prev).set(zone.id, zone),
+      );
+    return startAutoDiscovery(document, registerFound, unregisterZone);
+  }, [autoDiscovery, unregisterZone]);
 
   // Captures a screenshot for the given selection (or full page) and appends it,
   // then opens the form. Invoked from click handlers so getDisplayMedia keeps
@@ -277,7 +287,7 @@ export function FeedbackProvider({
     return () => clearTimeout(t);
   }, [phase, countdown, confirmSelection]);
 
-  // "Weiteres Bild": keep the draft + collected screenshots, go capture another.
+  // "Add image": keep the draft + collected screenshots, go capture another.
   const addAnotherScreenshot = useCallback(() => {
     if (selectionMode === 'none') {
       void confirmSelection(null);
@@ -312,10 +322,10 @@ export function FeedbackProvider({
     setSelectedZone(null);
     setDraftTitle('');
     setDraftDescription('');
-    setFieldValues(initialFieldValues());
-    setDraftType(firstType);
+    setEditedFields({});
+    setDraftType(null);
     setScreenshots([]);
-  }, [firstType, initialFieldValues]);
+  }, []);
 
   const draftDirty =
     !!draftTitle.trim() ||
@@ -353,7 +363,6 @@ export function FeedbackProvider({
     return () => window.removeEventListener('keydown', onKey, true);
   }, [screenshot, captureUi, phase, beginSession, confirmSelection, startTimer]);
 
-  const resolvedMessages = useMemo(() => resolveMessages(locale, messages), [locale, messages]);
   const dark = isDarkTheme(theme);
   const resolvedColors = useMemo(
     () => resolveColors(dark, colors, darkColors),
