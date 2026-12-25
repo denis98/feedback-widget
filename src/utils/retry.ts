@@ -18,6 +18,7 @@ const DEFAULT_RETRY_CONFIG: RetryConfig = {
   baseDelay: 1000,
   maxDelay: 10000,
   backoffFactor: 2,
+  timeout: 30000,
 };
 
 function delay(ms: number): Promise<void> {
@@ -54,8 +55,21 @@ export async function submitWithRetry(
   let lastError: Error = new WebhookError('Unknown error');
 
   for (let attempt = 1; attempt <= config.maxRetries + 1; attempt++) {
+    // fetch has no timeout of its own: a server that never answers would
+    // leave the form on "Sending…" for good.
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, config.timeout);
     try {
-      const response = await fetchFn(webhookUrl, { method: 'POST', headers, body });
+      const response = await fetchFn(webhookUrl, {
+        method: 'POST',
+        headers,
+        body,
+        signal: controller.signal,
+      });
 
       if (response.ok) {
         const text = await response.text();
@@ -77,8 +91,13 @@ export async function submitWithRetry(
 
       lastError = new WebhookError(`Webhook returned ${response.status}`, response.status, true);
     } catch (err) {
+      // No further attempt after a timeout: the wait is used up, and the
+      // server may still be working on the first one.
+      if (timedOut) throw new WebhookError('Webhook did not answer in time', undefined, true);
       if (err instanceof WebhookError && !err.retryable) throw err;
       lastError = err instanceof Error ? err : new WebhookError(String(err));
+    } finally {
+      clearTimeout(timer);
     }
 
     if (attempt <= config.maxRetries) {

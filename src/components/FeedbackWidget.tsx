@@ -64,6 +64,7 @@ export function FeedbackWidget({ trigger }: FeedbackWidgetProps) {
     setPixelPerfect,
     startTimer,
     cancelCountdown,
+    cancelCapture,
     countdown,
     timerSeconds,
     setTimerSeconds,
@@ -78,17 +79,18 @@ export function FeedbackWidget({ trigger }: FeedbackWidgetProps) {
   // ── Keyboard: Escape leaves selection; focus moves into the bar and back ──
   const barActionRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (phase !== 'selecting' && phase !== 'countdown') return;
+    if (phase !== 'selecting' && phase !== 'countdown' && phase !== 'capturing') return;
     // No focus move during the countdown: the page must stay fully usable.
     if (phase === 'selecting') barActionRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (phase === 'countdown') cancelCountdown();
+      else if (phase === 'capturing') cancelCapture();
       else cancelSelection();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [phase, cancelSelection, cancelCountdown]);
+  }, [phase, cancelSelection, cancelCountdown, cancelCapture]);
 
   // Remember what had focus while idle, to return there after closing.
   const lastFocus = useRef<{ el: HTMLElement; keyboard: boolean } | null>(null);
@@ -183,7 +185,7 @@ export function FeedbackWidget({ trigger }: FeedbackWidgetProps) {
               ref={barActionRef}
               type="button"
               onClick={() => confirmSelection()}
-              style={selectionActionBtn('#22c55e')}
+              style={selectionActionBtn('#15803d')}
             >
               {m.selection.continue}
             </button>
@@ -337,8 +339,11 @@ export function FeedbackWidget({ trigger }: FeedbackWidgetProps) {
   // ── Capturing indicator ────────────────────────────────────────────────
   const capturingBar: ReactNode =
     phase === 'capturing' ? (
-      <div data-feedback-widget style={{ ...barStyle, gap: '10px' }}>
+      <div data-feedback-widget role="status" style={{ ...barStyle, gap: '14px' }}>
         {m.capturing}
+        <button type="button" onClick={cancelCapture} style={selectionActionBtn('#475569')}>
+          {m.selection.cancel}
+        </button>
       </div>
     ) : null;
 

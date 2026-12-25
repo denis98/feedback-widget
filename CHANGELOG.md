@@ -5,6 +5,56 @@ to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- A running capture can be left: the bar shows _Cancel_, Escape works too. The
+  form opens without the image. New context function `cancelCapture()`.
+- The dialog says when a capture failed or covers only part of the page
+  (`captureIssue` in the context; messages `form.captureFailed`,
+  `form.capturePartial`).
+- `retry.timeout` (default 30 s): an attempt the webhook does not answer is
+  aborted. The feedback goes to the offline queue, or the error shows.
+- `captureScreenshot` and `captureFullPage` accept an abort `signal`;
+  `captureFullPage` reports a partial capture through `onPartial`.
+- Hover and press feedback for all buttons (shadow DOM only).
+- New messages `form.errorTooLarge`, `form.errorRejected`,
+  `form.errorUnreachable`, `form.captureScreenshot`, `annotator.scrollHint`.
+
+### Changed
+- _Whole page_ on very long pages: instead of shrinking the page until nothing
+  can be read, the part around the current scroll position is captured at 1:1
+  or better. Images are limited to 16.7 million pixels (the limit of iOS
+  Safari), so long pages on high-density screens get a lower scale than before.
+- Images much taller than the editor are shown at full width and scroll,
+  instead of as a thin strip.
+- Missing or invalid input is reported at the field, which gets the focus.
+  _Submit_ is no longer disabled while the title is empty. Required fields are
+  marked with `*`.
+- Delivery errors are shown in the dialog's language and say what to do
+  (e.g. remove an image after a 413). `onError` still gets the technical error.
+- The dialog's header and buttons stay in view while the form scrolls. On
+  phones the dialog fills the screen, with larger controls and 16 px inputs (no
+  zoom on focus in iOS).
+- The widget's own UI stays visible during a DOM render; it is left out while
+  the page is cloned instead of being hidden.
+- An image or font of the page that does not load is given up after 5 s
+  instead of 30 s.
+- While there is no image, the capture button reads _Capture screenshot_
+  instead of _＋ Add image_.
+- The view for feedback saved for later no longer claims that the user is
+  offline: a server that does not answer leads there too.
+
+### Fixed
+- The timer never finished while the host app re-rendered the provider with a
+  new `mask`, `fields`, `types` or `custom` object (e.g. inline props in a
+  component that updates every second).
+- A webhook that never answered left the dialog on _Sending…_ for good.
+- Marks on a screenshot could no longer be undone after another image had been
+  shown.
+- A failed capture opened the form without a word.
+- Inputs showed no focus indicator.
+- Dark theme: error texts and the buttons of the empty image area were hard to
+  see. _Continue →_ in the selection bar had too little contrast.
+
 ## [0.9.0] - 2026-12-22
 
 ### Added

@@ -70,6 +70,10 @@ export interface Messages {
     uploadImage: string;
     dropHere: string;
     imageRejected: string;
+    /** The capture failed or was cancelled by an error: there is no image. */
+    captureFailed: string;
+    /** "Whole page" on a page too long for one image. */
+    capturePartial: string;
     enlargeTitle: string;
     remove: string;
     /** `{index}` = 1-based screenshot number. */
@@ -93,8 +97,17 @@ export interface Messages {
     requiredField: string;
     /** `{field}` = the field's label. */
     invalidEmail: string;
-    /** `{message}` = the underlying error message. */
+    /** `{message}` = why it failed: one of the three below, or a `beforeSend` error. */
     submitError: string;
+    /** The webhook answered 413. */
+    errorTooLarge: string;
+    /** The webhook refused the feedback. `{status}` = the HTTP status. */
+    errorRejected: string;
+    /** No answer, a server error after all retries, or no network. */
+    errorUnreachable: string;
+    /** Capture button while there is no image yet. */
+    captureScreenshot: string;
+    /** The same button once there is one. */
     addScreenshot: string;
     submit: string;
     submitting: string;
@@ -124,6 +137,8 @@ export interface Messages {
     undoTitle: string;
     clear: string;
     clearTitle: string;
+    /** Touch screens, on an image that scrolls inside the editor. */
+    scrollHint: string;
   };
 }
 
@@ -176,6 +191,10 @@ const en: Messages = {
     uploadImage: 'Upload image',
     dropHere: 'Drop image here',
     imageRejected: 'Some files could not be added – only images are supported.',
+    captureFailed:
+      'The screenshot could not be taken. Try again, upload an image or send without one.',
+    capturePartial:
+      'This page is too long for one image: the part around your position was captured.',
     enlargeTitle: 'Show this image',
     remove: 'Remove',
     removeScreenshot: 'Remove screenshot {index}',
@@ -193,6 +212,10 @@ const en: Messages = {
     requiredField: 'Please fill in “{field}”.',
     invalidEmail: '“{field}”: please enter a valid email address.',
     submitError: '{message} – your feedback is preserved.',
+    errorTooLarge: 'The feedback is too large to send. Remove an image and try again',
+    errorRejected: 'The server did not accept the feedback (error {status})',
+    errorUnreachable: 'The server could not be reached. Please try again',
+    captureScreenshot: 'Capture screenshot',
     addScreenshot: '＋ Add image',
     submit: 'Submit',
     submitting: 'Sending…',
@@ -210,7 +233,7 @@ const en: Messages = {
   queued: {
     heading: 'Saved',
     message:
-      'You seem to be offline. Your feedback will be sent automatically once the connection is back.',
+      'Your feedback could not be sent right now. It is saved here and will be sent automatically once the connection works again.',
   },
   annotator: {
     title: 'Edit screenshot',
@@ -225,6 +248,7 @@ const en: Messages = {
     undoTitle: 'Undo',
     clear: 'Clear',
     clearTitle: 'Clear all',
+    scrollHint: 'Scroll with two fingers',
   },
 };
 
@@ -275,6 +299,10 @@ const de: Messages = {
     uploadImage: 'Bild hochladen',
     dropHere: 'Bild hier ablegen',
     imageRejected: 'Einige Dateien konnten nicht hinzugefügt werden – nur Bilder sind möglich.',
+    captureFailed:
+      'Der Screenshot konnte nicht erstellt werden. Versuch es noch einmal, lade ein Bild hoch oder sende ohne Bild.',
+    capturePartial:
+      'Die Seite ist zu lang für ein Bild: aufgenommen wurde der Teil rund um deine Position.',
     enlargeTitle: 'Dieses Bild anzeigen',
     remove: 'Entfernen',
     removeScreenshot: 'Screenshot {index} entfernen',
@@ -292,6 +320,11 @@ const de: Messages = {
     requiredField: 'Bitte „{field}“ ausfüllen.',
     invalidEmail: '„{field}“: bitte eine gültige E-Mail-Adresse angeben.',
     submitError: '{message} – dein Feedback bleibt erhalten.',
+    errorTooLarge:
+      'Das Feedback ist zu groß zum Senden. Entferne ein Bild und versuch es noch einmal',
+    errorRejected: 'Der Server hat das Feedback nicht angenommen (Fehler {status})',
+    errorUnreachable: 'Der Server ist nicht erreichbar. Bitte versuch es noch einmal',
+    captureScreenshot: 'Screenshot aufnehmen',
     addScreenshot: '＋ Weiteres Bild',
     submit: 'Absenden',
     submitting: 'Wird gesendet…',
@@ -309,7 +342,7 @@ const de: Messages = {
   queued: {
     heading: 'Gespeichert',
     message:
-      'Du scheinst offline zu sein. Dein Feedback wird automatisch gesendet, sobald die Verbindung wieder steht.',
+      'Dein Feedback konnte gerade nicht gesendet werden. Es ist hier gespeichert und wird automatisch gesendet, sobald die Verbindung wieder klappt.',
   },
   annotator: {
     title: 'Screenshot bearbeiten',
@@ -324,6 +357,7 @@ const de: Messages = {
     undoTitle: 'Rückgängig',
     clear: 'Leeren',
     clearTitle: 'Alles löschen',
+    scrollHint: 'Mit zwei Fingern scrollen',
   },
 };
 

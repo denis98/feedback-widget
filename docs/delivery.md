@@ -58,13 +58,25 @@ plain thank-you; every key is optional:
 of `retry` (all in ms but the counts):
 
 ```ts
-{ maxRetries: 3, baseDelay: 1000, maxDelay: 10000, backoffFactor: 2 }
+{ maxRetries: 3, baseDelay: 1000, maxDelay: 10000, backoffFactor: 2, timeout: 30000 }
 ```
+
+An attempt that gets no answer within `timeout` is aborted and not repeated:
+the feedback goes to the [offline queue](#offline-queue), or the error shows
+when the queue is off. Raise `timeout` if your webhook is slow with large
+screenshots. Sending from the queue waits up to 2 minutes.
+
+**What the submitter sees.** The dialog explains a failed delivery in its own
+language (messages `form.errorTooLarge` for a 413, `form.errorRejected` for any
+other refusal, `form.errorUnreachable` for the rest) and keeps the draft.
+`onError` receives the technical error (`WebhookError` with `status`). An
+error thrown by `beforeSend` is shown with its own message.
 
 ## Offline queue
 
-When delivery fails for a reason that may pass (offline, network error, 5xx or
-429 after the retries), the payload is stored in IndexedDB and the dialog says
+When delivery fails for a reason that may pass (offline, network error, no
+answer in time, 5xx or 429 after the retries), the payload is stored in
+IndexedDB and the dialog says
 it will be sent later. The queue is flushed when the browser comes back online,
 when the tab becomes visible again and whenever the widget mounts; `onSuccess`
 fires then. A 4xx rejection is not queued: the error shows and the draft stays.

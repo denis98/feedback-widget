@@ -10,6 +10,8 @@ import type { Messages } from '../i18n.js';
  * up: freehand pen or rectangle, in a choice of colours, with undo / clear.
  * After every change the annotations are flattened onto the image and passed
  * to `onChange` as a PNG data URL. Remount (key) it to load a different image.
+ * The marks and the image under them are kept in `edits`, so they can still
+ * be undone after switching to another image and back.
  *
  * Dependency-free: a single <canvas> sized to the image's natural resolution
  * (so the export stays full-res) and scaled down for display.
@@ -22,18 +24,28 @@ interface Point {
   y: number;
 }
 
-type Shape =
+export type Shape =
   | { type: 'pen'; color: string; width: number; points: Point[] }
   | { type: 'rect' | 'redact'; color: string; width: number; start: Point; end: Point };
 
 const COLORS = ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6', '#111827', '#ffffff'];
 const DEFAULT_COLOR = '#ef4444';
 
+/** The marks on an annotated image and the image under them. */
+export interface ScreenshotEdit {
+  base: string;
+  shapes: Shape[];
+}
+
 interface ScreenshotAnnotatorProps {
   src: string;
   /** Accent for the active tool. */
   primary: string;
   messages: Messages;
+  /** Finger-sized controls. */
+  touch?: boolean;
+  /** Undo state by annotated image; read at mount, kept current on every change. */
+  edits: Map<string, ScreenshotEdit>;
   onChange: (dataUrl: string) => void;
 }
 
@@ -41,20 +53,31 @@ export function ScreenshotAnnotator({
   src,
   primary,
   messages,
+  touch = false,
+  edits,
   onChange,
 }: ScreenshotAnnotatorProps) {
   const m = messages.annotator;
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const areaRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const drawingRef = useRef<Shape | null>(null);
 
   const [tool, setTool] = useState<Tool>('pen');
   const [color, setColor] = useState<string>(DEFAULT_COLOR);
-  const [shapes, setShapes] = useState<Shape[]>([]);
+  // `src` was annotated before (and this component remounted since): pick up
+  // its marks and the image under them, so undo still works.
+  const [saved] = useState(() => edits.get(src));
+  const [shapes, setShapes] = useState<Shape[]>(saved?.shapes ?? []);
   const [ready, setReady] = useState(false);
+  // Far taller than the pane, e.g. a whole page: shown at full width and
+  // scrolled instead of shrunk to a sliver.
+  const [tall, setTall] = useState(false);
   // onChange feeds the flattened image back as `src`; the base image must stay
-  // the one loaded at mount, or the strokes would be drawn twice.
-  const baseSrc = useRef(src);
+  // the one under the marks, or the strokes would be drawn twice.
+  const baseSrc = useRef(saved?.base ?? src);
+  /** Key of this image's entry in `edits`: the flattened image last handed out. */
+  const editKey = useRef(src);
   const changed = useRef(false);
 
   // Stroke width in image-pixel space, scaled to the image so it reads well on
@@ -110,6 +133,11 @@ export function ScreenshotAnnotator({
       if (canvas) {
         canvas.width = img.naturalWidth || img.width;
         canvas.height = img.naturalHeight || img.height;
+        const area = areaRef.current;
+        // shortcut: decided once at load, not on resize; both views stay usable.
+        if (area && area.clientWidth > 0 && area.clientHeight > 0 && canvas.width > 0) {
+          setTall(canvas.height / canvas.width > 2 * (area.clientHeight / area.clientWidth));
+        }
       }
       setReady(true);
     };
@@ -124,8 +152,25 @@ export function ScreenshotAnnotator({
   useEffect(() => {
     if (!ready || !changed.current) return;
     const canvas = canvasRef.current;
-    if (canvas) onChange(canvas.toDataURL('image/png'));
-  }, [shapes, ready, onChange]);
+    if (!canvas) return;
+    const dataUrl = canvas.toDataURL('image/png');
+    edits.delete(editKey.current);
+    if (shapes.length > 0) edits.set(dataUrl, { base: baseSrc.current, shapes });
+    editKey.current = dataUrl;
+    onChange(dataUrl);
+  }, [shapes, ready, onChange, edits]);
+
+  // A tall image scrolls: one finger draws, two fingers scroll (as in the page
+  // selection). Native and non-passive, React's touch listeners cannot cancel.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onTouchMove = (e: TouchEvent) => {
+      if (drawingRef.current && e.cancelable) e.preventDefault();
+    };
+    canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => canvas.removeEventListener('touchmove', onTouchMove);
+  }, []);
 
   const toCanvasCoords = (e: React.PointerEvent<HTMLCanvasElement>): Point => {
     const canvas = canvasRef.current!;
@@ -136,8 +181,16 @@ export function ScreenshotAnnotator({
     };
   };
 
+  // Drops the stroke in progress (second finger, or the browser took over).
+  const discardStroke = () => {
+    if (!drawingRef.current) return;
+    drawingRef.current = null;
+    redraw();
+  };
+
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!ready) return;
+    if (e.isPrimary === false) return discardStroke();
     e.currentTarget.setPointerCapture(e.pointerId);
     const p = toCanvasCoords(e);
     const width = strokeWidth();
@@ -181,7 +234,7 @@ export function ScreenshotAnnotator({
     setShapes([]);
   };
 
-  const s = getStyles(primary);
+  const s = getStyles(primary, touch);
 
   return (
     <div style={s.root} role="group" aria-label={m.title}>
@@ -254,16 +307,18 @@ export function ScreenshotAnnotator({
             {m.clear}
           </button>
         </div>
+        {tall && touch && <span style={s.hint}>{m.scrollHint}</span>}
       </div>
 
-      <div style={s.canvasArea}>
+      <div ref={areaRef} style={{ ...s.canvasArea, ...(tall ? s.canvasAreaTall : {}) }}>
         <canvas
           ref={canvasRef}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerLeave={onPointerUp}
-          style={s.canvas}
+          onPointerCancel={discardStroke}
+          style={{ ...s.canvas, ...(tall ? s.canvasTall : {}) }}
           data-testid="feedback-annotator-canvas"
         />
       </div>
@@ -271,7 +326,9 @@ export function ScreenshotAnnotator({
   );
 }
 
-function getStyles(primary: string) {
+function getStyles(primary: string, touch: boolean) {
+  const btnPadding = touch ? '10px 12px' : '6px 12px';
+  const swatchSize = touch ? '30px' : '22px';
   return {
     root: {
       flex: 1,
@@ -285,15 +342,16 @@ function getStyles(primary: string) {
     toolbar: {
       display: 'flex',
       alignItems: 'center',
-      gap: '16px',
+      gap: touch ? '8px 12px' : '16px',
       flexWrap: 'wrap' as const,
       padding: '8px 12px',
       backgroundColor: '#111827',
       borderBottom: '1px solid #374151',
     },
     group: { display: 'flex', alignItems: 'center', gap: '6px' },
+    hint: { color: '#cbd5e1', fontSize: '12px' },
     toolBtn: {
-      padding: '6px 12px',
+      padding: btnPadding,
       borderRadius: '6px',
       border: '1px solid #374151',
       background: '#1f2937',
@@ -310,15 +368,15 @@ function getStyles(primary: string) {
       color: '#ffffff',
     },
     swatch: {
-      width: '22px',
-      height: '22px',
+      width: swatchSize,
+      height: swatchSize,
       borderRadius: '50%',
       border: 'none',
       cursor: 'pointer',
       padding: 0,
     },
     actionBtn: {
-      padding: '6px 10px',
+      padding: btnPadding,
       borderRadius: '6px',
       border: '1px solid #374151',
       background: '#1f2937',
@@ -335,6 +393,8 @@ function getStyles(primary: string) {
       overflow: 'hidden',
       padding: '12px',
     },
+    // Top-aligned, or the part above the middle could not be scrolled to.
+    canvasAreaTall: { overflow: 'auto', alignItems: 'flex-start' },
     canvas: {
       maxWidth: '100%',
       maxHeight: '100%',
@@ -344,5 +404,7 @@ function getStyles(primary: string) {
       boxShadow: '0 10px 40px rgba(0,0,0,0.5)',
       backgroundColor: '#fff',
     },
+    // touch-action: scrolling is held back by the touchmove listener instead.
+    canvasTall: { maxHeight: 'none', touchAction: 'auto' as const },
   };
 }

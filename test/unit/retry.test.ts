@@ -118,6 +118,36 @@ describe('submitWithRetry', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
+  it('gives up on an attempt that gets no answer, and does not try again', async () => {
+    vi.useFakeTimers();
+    try {
+      // Like fetch: pending until the signal aborts it.
+      const fetchMock = vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+          }),
+      );
+      const result = submitWithRetry(
+        mockPayload,
+        'http://test/webhook',
+        { maxRetries: 3, baseDelay: 0, timeout: 5000 },
+        fetchMock,
+      );
+      const rejected = expect(result).rejects.toMatchObject({
+        message: 'Webhook did not answer in time',
+        retryable: true, // so the offline queue takes it
+      });
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(fetchMock.mock.calls[0]?.[1].signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await rejected;
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('returns empty object on 200 with empty body', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(makeResponse(200));
 

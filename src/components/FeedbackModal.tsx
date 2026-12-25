@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState, FormEvent } from 'react';
-import { useFeedbackContext } from '../context/FeedbackContext.js';
+import React, { useCallback, useContext, useEffect, useRef, useState, FormEvent } from 'react';
+import { EditsCtx, useFeedbackContext } from '../context/FeedbackContext.js';
 import { buildPayload } from '../utils/payload-builder.js';
-import { submitWithRetry } from '../utils/retry.js';
+import { submitWithRetry, WebhookError } from '../utils/retry.js';
 import { enqueueFeedback, isQueueSupported, isTransientFailure } from '../utils/offline-queue.js';
 import { ScreenshotAnnotator } from './ScreenshotAnnotator.js';
 import { blobToPngDataUrl } from '../utils/screenshot.js';
@@ -15,7 +15,31 @@ type SubmitState =
   | { status: 'submitting' }
   | { status: 'success'; result: WebhookResponse }
   | { status: 'queued' }
-  | { status: 'error'; error: Error };
+  | { status: 'error'; message: string };
+
+/** Follows a media query (the dialog only ever renders in the browser). */
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() => window.matchMedia?.(query).matches ?? false);
+  useEffect(() => {
+    const mq = window.matchMedia?.(query);
+    if (!mq) return;
+    const update = () => setMatches(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, [query]);
+  return matches;
+}
+
+/** Why the webhook did not take the feedback, in the submitter's language. */
+function deliveryMessage(err: Error, m: Messages): string {
+  if (err instanceof WebhookError && !err.retryable && err.status) {
+    return err.status === 413
+      ? m.form.errorTooLarge
+      : format(m.form.errorRejected, { status: err.status });
+  }
+  return m.form.errorUnreachable;
+}
 
 export function FeedbackModal() {
   const {
@@ -40,7 +64,9 @@ export function FeedbackModal() {
     diagnostics,
     startTimer,
     timerSeconds,
+    captureIssue,
   } = useFeedbackContext();
+  const edits = useContext(EditsCtx);
   const [includeDiagnostics, setIncludeDiagnostics] = useState(true);
 
   const m = config.messages;
@@ -48,6 +74,13 @@ export function FeedbackModal() {
   const [submitState, setSubmitState] = useState<SubmitState>({ status: 'idle' });
   /** Delivered or saved for later: the thank-you view replaces the form. */
   const done = submitState.status === 'success' || submitState.status === 'queued';
+
+  // Where image and inputs do not fit side by side, the image goes above the
+  // inputs and both scroll as one; on phones the dialog fills the screen.
+  const stacked = useMediaQuery('(max-width: 899px), (max-height: 499px)');
+  const fullScreen = useMediaQuery('(max-width: 639px), (max-height: 499px)') && !done;
+  const touch = useMediaQuery('(pointer: coarse)');
+
   // Image shown large (and drawn on) in the left pane; a new image takes over.
   const [active, setActive] = useState(Math.max(0, screenshots.length - 1));
   const shotCount = useRef(screenshots.length);
@@ -128,11 +161,37 @@ export function FeedbackModal() {
       }
     : {};
 
+  // What is wrong with an input, by its id; shown at the input.
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const clearError = (id: string) =>
+    setErrors((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  /** Accessibility wiring and style of the input `id`, given its error. */
+  const control = (id: string) => ({
+    id,
+    'aria-invalid': errors[id] ? true : undefined,
+    'aria-describedby': errors[id] ? `${id}-error` : undefined,
+    style: { ...styles.input, ...(errors[id] ? styles.inputInvalid : {}) },
+  });
+  const errorOf = (id: string) =>
+    errors[id] && (
+      <p id={`${id}-error`} style={styles.fieldError}>
+        {errors[id]}
+      </p>
+    );
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!draftTitle.trim()) return;
 
     // Collect the flexible field values, splitting user-mapped vs custom data.
+    const found: Record<string, string> = {};
+    if (!draftTitle.trim()) {
+      found['fw-title'] = format(m.form.requiredField, { field: m.form.title });
+    }
     const userFromFields: Record<string, string> = {};
     const customFromFields: Record<string, unknown> = {};
     for (const f of config.fields) {
@@ -140,24 +199,24 @@ export function FeedbackModal() {
       // Hidden fields carry prefilled values straight into the payload; the user
       // can't edit them, so they skip validation.
       if (!f.hidden) {
+        const id = `fw-field-${f.name}`;
         if (f.required && !value) {
-          setSubmitState({
-            status: 'error',
-            error: new Error(format(m.form.requiredField, { field: f.label })),
-          });
-          return;
-        }
-        if (f.type === 'email' && value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
-          setSubmitState({
-            status: 'error',
-            error: new Error(format(m.form.invalidEmail, { field: f.label })),
-          });
-          return;
+          found[id] = format(m.form.requiredField, { field: f.label });
+        } else if (f.type === 'email' && value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+          found[id] = format(m.form.invalidEmail, { field: f.label });
         }
       }
       if (!value) continue;
       if (f.mapTo) userFromFields[f.mapTo] = value;
       else customFromFields[f.name] = value;
+    }
+    setErrors(found);
+    // Keys are in the order of the form: on to the first input to correct.
+    const firstInvalid = Object.keys(found)[0];
+    if (firstInvalid) {
+      const root = modalRef.current?.getRootNode() as Document | ShadowRoot | undefined;
+      root?.getElementById(firstInvalid)?.focus();
+      return;
     }
 
     // Merge configured user with mapped field values (entered wins).
@@ -227,7 +286,11 @@ export function FeedbackModal() {
         }
       }
       const error = err instanceof Error ? err : new Error(String(err));
-      setSubmitState({ status: 'error', error });
+      // An error from beforeSend is the host app's own wording.
+      setSubmitState({
+        status: 'error',
+        message: sending ? deliveryMessage(error, m) : error.message,
+      });
       config.onError?.(error);
     }
   }
@@ -263,16 +326,37 @@ export function FeedbackModal() {
     const last = items[items.length - 1];
     if (!first || !last) return;
     const current = (modalRef.current.getRootNode() as Document | ShadowRoot).activeElement;
-    if (e.shiftKey && (current === first || !modalRef.current.contains(current))) {
+    // On the dialog itself (small screens) or outside it: wrap like at the ends.
+    const outside = current === modalRef.current || !modalRef.current.contains(current);
+    if (e.shiftKey && (current === first || outside)) {
       e.preventDefault();
       last.focus();
-    } else if (!e.shiftKey && (current === last || !modalRef.current.contains(current))) {
+    } else if (!e.shiftKey && (current === last || outside)) {
       e.preventDefault();
       first.focus();
     }
   }
 
-  const styles = getStyles(config.colors, config.dark);
+  // Stacked, focus on the title would scroll the image out of view (and open
+  // the on-screen keyboard over it): the dialog itself takes the focus.
+  useEffect(() => {
+    const modal = modalRef.current;
+    if (!stacked || !modal) return;
+    const root = modal.getRootNode() as Document | ShadowRoot;
+    if (!modal.contains(root.activeElement)) modal.focus();
+  }, [stacked]);
+
+  const wide = config.screenshot && !done;
+  const styles = getStyles(config.colors, config.dark, { wide, stacked, fullScreen, touch });
+
+  // One line below the images: what went wrong with them, else a tip.
+  const notice = imageRejected
+    ? { text: m.form.imageRejected, alert: true }
+    : captureIssue === 'failed'
+      ? { text: m.form.captureFailed, alert: true }
+      : captureIssue === 'partial'
+        ? { text: m.form.capturePartial, alert: false }
+        : null;
 
   return (
     <div
@@ -287,11 +371,8 @@ export function FeedbackModal() {
     >
       <div
         ref={modalRef}
-        style={{
-          ...styles.modal,
-          ...(config.screenshot && !done ? styles.modalWide : {}),
-          ...(dragActive ? styles.modalDragActive : {}),
-        }}
+        tabIndex={-1}
+        style={{ ...styles.modal, ...(dragActive ? styles.modalDragActive : {}) }}
       >
         {/* Header */}
         <div style={styles.header}>
@@ -317,7 +398,7 @@ export function FeedbackModal() {
             <button
               type="button"
               onClick={() => setConfirmDiscard(false)}
-              style={styles.secondaryBtn}
+              style={styles.raisedBtn}
               autoFocus
             >
               {m.form.keepEditing}
@@ -333,298 +414,341 @@ export function FeedbackModal() {
             messages={m}
           />
         ) : (
-          <div style={styles.body}>
-            {config.screenshot && (
-              <section style={styles.imagePane} aria-label={m.form.screenshots}>
-                {dragActive ? (
-                  <div style={{ ...styles.stage, ...styles.dropZone }}>{m.form.dropHere}</div>
-                ) : activeSrc ? (
-                  <ScreenshotAnnotator
-                    key={`${active}-${screenshots.length}`}
-                    src={activeSrc}
-                    primary={config.colors.primary}
-                    messages={m}
-                    onChange={onAnnotate}
-                  />
-                ) : (
-                  // Dropzone: drop anywhere on the dialog, or click the area (the
-                  // buttons keep it reachable by keyboard).
-                  <div
-                    style={{ ...styles.stage, cursor: 'pointer' }}
-                    onClick={(e) => {
-                      if (e.target === e.currentTarget) fileInputRef.current?.click();
+          <>
+            <div style={styles.body}>
+              {config.screenshot && (
+                <section style={styles.imagePane} aria-label={m.form.screenshots}>
+                  {dragActive ? (
+                    <div style={{ ...styles.stage, ...styles.dropZone }}>{m.form.dropHere}</div>
+                  ) : activeSrc ? (
+                    <div style={styles.viewer}>
+                      <ScreenshotAnnotator
+                        key={`${active}-${screenshots.length}`}
+                        src={activeSrc}
+                        primary={config.colors.primary}
+                        messages={m}
+                        touch={touch}
+                        edits={edits}
+                        onChange={onAnnotate}
+                      />
+                    </div>
+                  ) : (
+                    // Dropzone: drop anywhere on the dialog, or click the area (the
+                    // buttons keep it reachable by keyboard).
+                    <div
+                      style={{ ...styles.stage, cursor: 'pointer' }}
+                      onClick={(e) => {
+                        if (e.target === e.currentTarget) fileInputRef.current?.click();
+                      }}
+                    >
+                      <p style={{ margin: 0, pointerEvents: 'none' }}>{m.form.noScreenshot}</p>
+                      <div
+                        style={{
+                          display: 'flex',
+                          gap: '10px',
+                          flexWrap: 'wrap',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          style={styles.primarySmallBtn}
+                        >
+                          {m.form.uploadImage}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={addAnotherScreenshot}
+                          style={styles.raisedBtn}
+                        >
+                          {m.form.captureScreenshot}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={startTimer}
+                          title={format(m.selection.timerHelp, { s: timerSeconds })}
+                          style={styles.raisedBtn}
+                        >
+                          {format(m.selection.timer, { s: timerSeconds })}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {screenshots.length > 0 && (
+                    <div style={styles.galleryLabel}>
+                      {m.form.screenshots} ({screenshots.length}) – {m.form.screenshotsHint}
+                    </div>
+                  )}
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    hidden
+                    data-testid="feedback-image-input"
+                    onChange={(e) => {
+                      addImageFiles(Array.from(e.target.files ?? []));
+                      e.target.value = ''; // same file can be picked again
                     }}
-                  >
-                    <p style={{ margin: 0, pointerEvents: 'none' }}>{m.form.noScreenshot}</p>
-                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                  />
+                  {screenshots.length > 0 && (
+                    <div style={styles.galleryGrid}>
+                      {screenshots.map((shot, i) => (
+                        <div
+                          key={i}
+                          style={{
+                            ...styles.thumbWrap,
+                            ...(i === active ? styles.thumbActive : {}),
+                          }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setActive(i)}
+                            aria-label={format(m.form.showScreenshot, { index: i + 1 })}
+                            aria-pressed={i === active}
+                            title={m.form.enlargeTitle}
+                            style={styles.thumbBtn}
+                          >
+                            <img src={shot} alt="" style={styles.thumb} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              edits.delete(shot);
+                              removeScreenshotAt(i);
+                            }}
+                            style={styles.thumbRemove}
+                            aria-label={format(m.form.removeScreenshot, { index: i + 1 })}
+                            title={m.form.remove}
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ))}
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        style={styles.primarySmallBtn}
+                        style={{ ...styles.thumbWrap, ...styles.addTile }}
+                        aria-label={m.form.uploadImage}
+                        title={m.form.uploadImage}
                       >
-                        {m.form.uploadImage}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={addAnotherScreenshot}
-                        style={styles.secondaryBtn}
-                      >
-                        {m.form.addScreenshot}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={startTimer}
-                        title={format(m.selection.timerHelp, { s: timerSeconds })}
-                        style={styles.secondaryBtn}
-                      >
-                        {format(m.selection.timer, { s: timerSeconds })}
+                        +
                       </button>
                     </div>
-                  </div>
-                )}
-                {screenshots.length > 0 && (
-                  <div style={styles.galleryLabel}>
-                    {m.form.screenshots} ({screenshots.length}) – {m.form.screenshotsHint}
-                  </div>
-                )}
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  hidden
-                  data-testid="feedback-image-input"
-                  onChange={(e) => {
-                    addImageFiles(Array.from(e.target.files ?? []));
-                    e.target.value = ''; // same file can be picked again
-                  }}
-                />
-                {screenshots.length > 0 && (
-                  <div style={styles.galleryGrid}>
-                    {screenshots.map((shot, i) => (
-                      <div
-                        key={i}
-                        style={{ ...styles.thumbWrap, ...(i === active ? styles.thumbActive : {}) }}
+                  )}
+                  {/* Dragging and pasting are not for touch screens: no tip there. */}
+                  {(notice || !touch) && (
+                    <div
+                      style={
+                        notice
+                          ? notice.alert
+                            ? styles.imageAlert
+                            : styles.imageNote
+                          : styles.imageHint
+                      }
+                      role={notice ? (notice.alert ? 'alert' : 'status') : undefined}
+                    >
+                      {notice ? notice.text : m.form.imageHint}
+                    </div>
+                  )}
+                </section>
+              )}
+              <form
+                id="fw-form"
+                style={styles.formPane}
+                onSubmit={(e) => {
+                  void handleSubmit(e);
+                }}
+                noValidate
+              >
+                {/* Type selection */}
+                {config.showType && (
+                  <div style={styles.typeRow}>
+                    {config.types.map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setDraftType(t.id)}
+                        aria-pressed={draftType === t.id}
+                        style={{
+                          ...styles.typeBtn,
+                          ...(draftType === t.id ? styles.typeBtnActive : {}),
+                        }}
                       >
-                        <button
-                          type="button"
-                          onClick={() => setActive(i)}
-                          aria-label={format(m.form.showScreenshot, { index: i + 1 })}
-                          aria-pressed={i === active}
-                          title={m.form.enlargeTitle}
-                          style={styles.thumbBtn}
-                        >
-                          <img src={shot} alt="" style={styles.thumb} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => removeScreenshotAt(i)}
-                          style={styles.thumbRemove}
-                          aria-label={format(m.form.removeScreenshot, { index: i + 1 })}
-                          title={m.form.remove}
-                        >
-                          ✕
-                        </button>
-                      </div>
+                        {t.icon && `${t.icon} `}
+                        {t.label}
+                      </button>
                     ))}
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      style={{ ...styles.thumbWrap, ...styles.addTile }}
-                      aria-label={m.form.uploadImage}
-                      title={m.form.uploadImage}
-                    >
-                      +
-                    </button>
                   </div>
                 )}
-                <div
-                  style={imageRejected ? styles.imageRejected : styles.imageHint}
-                  role={imageRejected ? 'alert' : undefined}
-                >
-                  {imageRejected ? m.form.imageRejected : m.form.imageHint}
-                </div>
-              </section>
-            )}
-            <form
-              style={config.screenshot ? styles.formPane : undefined}
-              onSubmit={(e) => {
-                void handleSubmit(e);
-              }}
-              noValidate
-            >
-              {/* Type selection */}
-              {config.showType && (
-                <div style={styles.typeRow}>
-                  {config.types.map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => setDraftType(t.id)}
-                      aria-pressed={draftType === t.id}
-                      style={{
-                        ...styles.typeBtn,
-                        ...(draftType === t.id ? styles.typeBtnActive : {}),
-                      }}
-                    >
-                      {t.icon && `${t.icon} `}
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
-              )}
 
-              {/* Affected page URL */}
-              {config.showUrl && pageUrl && (
-                <div style={styles.urlBadge} title={pageUrl}>
-                  <span style={styles.urlText}>{pageUrl}</span>
-                </div>
-              )}
+                {/* Affected page URL */}
+                {config.showUrl && pageUrl && (
+                  <div style={styles.urlBadge} title={pageUrl}>
+                    <span style={styles.urlText}>{pageUrl}</span>
+                  </div>
+                )}
 
-              {/* Zone indicator (only when screenshots are disabled) */}
-              {!config.screenshot && selectedZone && (
-                <div style={styles.zoneBadge}>
-                  <span>{selectedZone.label}</span>
-                </div>
-              )}
+                {/* Zone indicator (only when screenshots are disabled) */}
+                {!config.screenshot && selectedZone && (
+                  <div style={styles.zoneBadge}>
+                    <span>{selectedZone.label}</span>
+                  </div>
+                )}
 
-              {/* Title */}
-              <div style={styles.field}>
-                <label style={styles.label} htmlFor="fw-title">
-                  {m.form.title} *
-                </label>
-                <input
-                  id="fw-title"
-                  style={styles.input}
-                  type="text"
-                  value={draftTitle}
-                  onChange={(e) => setDraftTitle(e.target.value)}
-                  placeholder={m.form.titlePlaceholder}
-                  required
-                  maxLength={200}
-                  autoFocus
-                />
-              </div>
-
-              {/* Description */}
-              <div style={styles.field}>
-                <label style={styles.label} htmlFor="fw-description">
-                  {m.form.description}
-                </label>
-                <textarea
-                  id="fw-description"
-                  style={{ ...styles.input, ...styles.textarea }}
-                  value={draftDescription}
-                  onChange={(e) => setDraftDescription(e.target.value)}
-                  placeholder={m.form.descriptionPlaceholder}
-                  rows={4}
-                />
-              </div>
-
-              {/* Flexible, app-defined fields (incl. optional contact via collectContact).
-                Hidden fields are submitted with their prefilled value but not rendered. */}
-              {visibleFields.length > 0 && (
-                <div style={styles.contactRow}>
-                  {visibleFields.map((f) => (
-                    <div key={f.name} style={{ ...styles.field, flex: 1, minWidth: '160px' }}>
-                      <label style={styles.label} htmlFor={`fw-field-${f.name}`}>
-                        {f.label}{' '}
-                        {!f.required && <span style={styles.optional}>{m.form.optional}</span>}
-                      </label>
-                      {f.type === 'textarea' ? (
-                        <textarea
-                          id={`fw-field-${f.name}`}
-                          style={{ ...styles.input, ...styles.textarea }}
-                          value={fieldValues[f.name] ?? ''}
-                          onChange={(e) => setFieldValue(f.name, e.target.value)}
-                          placeholder={f.placeholder ?? ''}
-                          rows={3}
-                        />
-                      ) : f.type === 'select' ? (
-                        <select
-                          id={`fw-field-${f.name}`}
-                          style={styles.input}
-                          value={fieldValues[f.name] ?? ''}
-                          onChange={(e) => setFieldValue(f.name, e.target.value)}
-                        >
-                          <option value="">–</option>
-                          {(f.options ?? []).map((o) => (
-                            <option key={o.value} value={o.value}>
-                              {o.label}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <input
-                          id={`fw-field-${f.name}`}
-                          style={styles.input}
-                          type={f.type === 'email' ? 'email' : 'text'}
-                          value={fieldValues[f.name] ?? ''}
-                          onChange={(e) => setFieldValue(f.name, e.target.value)}
-                          placeholder={f.placeholder ?? ''}
-                          autoComplete={
-                            f.mapTo === 'email' ? 'email' : f.mapTo === 'name' ? 'name' : 'off'
-                          }
-                        />
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {diagnostics.length > 0 && (
-                <div style={styles.diagnostics}>
-                  <label style={styles.checkLabel}>
-                    <input
-                      type="checkbox"
-                      checked={includeDiagnostics}
-                      onChange={(e) => setIncludeDiagnostics(e.target.checked)}
-                    />
-                    {format(m.form.diagnostics, { count: diagnostics.length })}
+                {/* Title */}
+                <div style={styles.field}>
+                  <label style={styles.label} htmlFor="fw-title">
+                    {m.form.title} *
                   </label>
-                  <details>
-                    <summary style={styles.diagnosticsSummary}>{m.form.diagnosticsShow}</summary>
-                    <pre style={styles.diagnosticsList}>
-                      {diagnostics
-                        .map((d) => `${d.timestamp.slice(11, 19)} [${d.category}] ${d.message}`)
-                        .join('\n')}
-                    </pre>
-                  </details>
+                  <input
+                    {...control('fw-title')}
+                    type="text"
+                    value={draftTitle}
+                    onChange={(e) => {
+                      setDraftTitle(e.target.value);
+                      clearError('fw-title');
+                    }}
+                    placeholder={m.form.titlePlaceholder}
+                    required
+                    maxLength={200}
+                    autoFocus={!stacked}
+                  />
+                  {errorOf('fw-title')}
                 </div>
-              )}
 
-              {/* Error */}
+                {/* Description */}
+                <div style={styles.field}>
+                  <label style={styles.label} htmlFor="fw-description">
+                    {m.form.description}
+                  </label>
+                  <textarea
+                    id="fw-description"
+                    style={{ ...styles.input, ...styles.textarea }}
+                    value={draftDescription}
+                    onChange={(e) => setDraftDescription(e.target.value)}
+                    placeholder={m.form.descriptionPlaceholder}
+                    rows={4}
+                  />
+                </div>
+
+                {/* Flexible, app-defined fields (incl. optional contact via collectContact).
+                Hidden fields are submitted with their prefilled value but not rendered. */}
+                {visibleFields.length > 0 && (
+                  <div style={styles.contactRow}>
+                    {visibleFields.map((f) => {
+                      const id = `fw-field-${f.name}`;
+                      const shared = {
+                        ...control(id),
+                        value: fieldValues[f.name] ?? '',
+                        required: !!f.required,
+                        onChange: (
+                          e: React.ChangeEvent<
+                            HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+                          >,
+                        ) => {
+                          setFieldValue(f.name, e.target.value);
+                          clearError(id);
+                        },
+                      };
+                      return (
+                        <div key={f.name} style={{ ...styles.field, flex: 1, minWidth: '160px' }}>
+                          <label style={styles.label} htmlFor={id}>
+                            {f.label}{' '}
+                            {f.required ? (
+                              '*'
+                            ) : (
+                              <span style={styles.optional}>{m.form.optional}</span>
+                            )}
+                          </label>
+                          {f.type === 'textarea' ? (
+                            <textarea
+                              {...shared}
+                              style={{ ...shared.style, ...styles.textarea }}
+                              placeholder={f.placeholder ?? ''}
+                              rows={3}
+                            />
+                          ) : f.type === 'select' ? (
+                            <select {...shared}>
+                              <option value="">–</option>
+                              {(f.options ?? []).map((o) => (
+                                <option key={o.value} value={o.value}>
+                                  {o.label}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              {...shared}
+                              type={f.type === 'email' ? 'email' : 'text'}
+                              placeholder={f.placeholder ?? ''}
+                              autoComplete={
+                                f.mapTo === 'email' ? 'email' : f.mapTo === 'name' ? 'name' : 'off'
+                              }
+                            />
+                          )}
+                          {errorOf(id)}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {diagnostics.length > 0 && (
+                  <div style={styles.diagnostics}>
+                    <label style={styles.checkLabel}>
+                      <input
+                        type="checkbox"
+                        checked={includeDiagnostics}
+                        onChange={(e) => setIncludeDiagnostics(e.target.checked)}
+                      />
+                      {format(m.form.diagnostics, { count: diagnostics.length })}
+                    </label>
+                    <details>
+                      <summary style={styles.diagnosticsSummary}>{m.form.diagnosticsShow}</summary>
+                      <pre style={styles.diagnosticsList}>
+                        {diagnostics
+                          .map((d) => `${d.timestamp.slice(11, 19)} [${d.category}] ${d.message}`)
+                          .join('\n')}
+                      </pre>
+                    </details>
+                  </div>
+                )}
+              </form>
+            </div>
+
+            {/* Always in view, whatever the form above is scrolled to. */}
+            <div style={styles.footer}>
               {submitState.status === 'error' && (
                 <p style={styles.errorText} role="alert">
-                  {format(m.form.submitError, { message: submitState.error.message })}
+                  {format(m.form.submitError, { message: submitState.message })}
                 </p>
               )}
-
-              {/* Actions */}
-              <div style={styles.actions}>
-                {config.screenshot && (
-                  <button
-                    type="button"
-                    onClick={addAnotherScreenshot}
-                    style={styles.secondaryBtn}
-                    disabled={submitState.status === 'submitting'}
-                  >
-                    {m.form.addScreenshot}
-                  </button>
-                )}
+              {config.screenshot && (
                 <button
-                  type="submit"
-                  style={{
-                    ...styles.submitBtn,
-                    ...(submitState.status === 'submitting' ? styles.submitBtnDisabled : {}),
-                  }}
-                  disabled={submitState.status === 'submitting' || !draftTitle.trim()}
+                  type="button"
+                  onClick={addAnotherScreenshot}
+                  style={styles.secondaryBtn}
+                  disabled={submitState.status === 'submitting'}
                 >
-                  {submitState.status === 'submitting' ? m.form.submitting : m.form.submit}
+                  {screenshots.length > 0 ? m.form.addScreenshot : m.form.captureScreenshot}
                 </button>
-              </div>
-            </form>
-          </div>
+              )}
+              <button
+                type="submit"
+                form="fw-form"
+                style={{
+                  ...styles.submitBtn,
+                  ...styles.footerSubmit,
+                  ...(submitState.status === 'submitting' ? styles.submitBtnDisabled : {}),
+                }}
+                disabled={submitState.status === 'submitting'}
+              >
+                {submitState.status === 'submitting' ? m.form.submitting : m.form.submit}
+              </button>
+            </div>
+          </>
         )}
       </div>
     </div>
@@ -680,7 +804,20 @@ function SuccessView({
   );
 }
 
-function getStyles(c: FeedbackColors, isDark: boolean) {
+/** What the dialog's layout depends on besides the theme. */
+interface Layout {
+  /** With the image pane (screenshots on, not the thank-you view). */
+  wide: boolean;
+  /** Image above the inputs, one scroll area for both. */
+  stacked: boolean;
+  /** Fills the screen (phones). */
+  fullScreen: boolean;
+  /** Finger-sized controls; 16px inputs keep iOS from zooming in on focus. */
+  touch: boolean;
+}
+
+function getStyles(c: FeedbackColors, isDark: boolean, layout: Layout) {
+  const { wide, stacked, fullScreen, touch } = layout;
   const bg = c.background;
   const text = c.text;
   const border = c.border;
@@ -688,6 +825,11 @@ function getStyles(c: FeedbackColors, isDark: boolean) {
   const mutedText = c.mutedText;
   const primary = c.primary;
   const selected = tint(primary, bg);
+  // #dc2626 on the dark background is 3:1; this one is above 5:1.
+  const danger = isDark ? '#f87171' : '#dc2626';
+  const sideBySide = wide && !stacked;
+  const pad = fullScreen ? '16px' : '24px';
+  const controlFont = touch || fullScreen ? '16px' : '14px';
 
   return {
     overlay: {
@@ -695,50 +837,94 @@ function getStyles(c: FeedbackColors, isDark: boolean) {
       inset: 0,
       backgroundColor: 'rgba(0,0,0,0.4)',
       display: 'flex',
-      alignItems: 'center',
+      alignItems: fullScreen ? 'stretch' : 'center',
       justifyContent: 'center',
       zIndex: 9999,
     },
+    // Header and footer stay put; what is between them scrolls.
     modal: {
       backgroundColor: bg,
       color: text,
-      borderRadius: '12px',
-      padding: '24px',
-      width: '100%',
-      maxWidth: '480px',
-      maxHeight: '90vh',
-      overflowY: 'auto' as const,
-      boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
-      fontFamily: 'system-ui, -apple-system, sans-serif',
-    },
-    // Image left, inputs right; wraps to one column on narrow screens.
-    modalWide: {
-      maxWidth: '1280px',
-      width: '94vw',
-      height: '90vh',
       display: 'flex',
       flexDirection: 'column' as const,
+      overflow: 'hidden',
+      boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
+      fontFamily: 'system-ui, -apple-system, sans-serif',
+      outline: 'none', // focused as a whole on small screens; not a control
+      ...(fullScreen
+        ? { width: '100%', height: '100%' }
+        : {
+            borderRadius: '12px',
+            width: wide ? '94vw' : '100%',
+            maxWidth: wide ? '1280px' : '480px',
+            maxHeight: '90vh',
+            ...(wide && { height: '90vh' }),
+          }),
     },
+    header: {
+      flex: 'none',
+      display: 'flex',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      gap: '12px',
+      padding: fullScreen ? `max(8px, env(safe-area-inset-top)) ${pad} 8px` : `16px ${pad} 12px`,
+      ...(fullScreen && { borderBottom: `1px solid ${border}` }),
+    },
+    heading: { margin: 0, fontSize: '18px', fontWeight: 600, color: text },
+    closeBtn: {
+      flex: 'none',
+      width: touch || fullScreen ? '44px' : '32px',
+      height: touch || fullScreen ? '44px' : '32px',
+      marginRight: '-8px',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      background: 'none',
+      border: 'none',
+      borderRadius: '8px',
+      cursor: 'pointer',
+      fontSize: '16px',
+      color: mutedText,
+      padding: 0,
+    },
+    // Image left, inputs right; stacked: one column that scrolls as a whole.
     body: {
-      flex: 1,
+      flex: '1 1 auto',
       minHeight: 0,
       display: 'flex',
-      flexWrap: 'wrap' as const,
-      gap: '24px',
+      flexDirection: sideBySide ? ('row' as const) : ('column' as const),
+      gap: sideBySide ? '24px' : '16px',
+      padding: fullScreen ? `12px ${pad}` : `4px ${pad} 8px`,
+      overflowY: sideBySide ? ('hidden' as const) : ('auto' as const),
     },
     imagePane: {
-      flex: '999 1 480px',
-      minHeight: 'min(420px, 60vh)',
-      height: '100%',
+      flex: sideBySide ? '1 1 0' : 'none',
       display: 'flex',
       flexDirection: 'column' as const,
       gap: '8px',
       minWidth: 0,
     },
-    formPane: {
-      flex: '1 1 320px',
-      maxHeight: '100%',
-      overflowY: 'auto' as const,
+    // The image itself. Stacked it needs a height of its own; kept below the
+    // screen's, so there is always page left to scroll by next to the canvas.
+    viewer: {
+      display: 'flex',
+      flexDirection: 'column' as const,
+      ...(sideBySide ? { flex: 1, minHeight: 0 } : { flex: 'none', height: 'min(58vh, 520px)' }),
+    },
+    formPane: sideBySide
+      ? { flex: '0 0 340px', minWidth: 0, overflowY: 'auto' as const, paddingRight: '4px' }
+      : { flex: 'none' },
+    footer: {
+      flex: 'none',
+      display: 'flex',
+      flexWrap: 'wrap' as const,
+      alignItems: 'center',
+      justifyContent: 'flex-end',
+      gap: '10px',
+      padding: fullScreen
+        ? `10px ${pad} max(10px, env(safe-area-inset-bottom))`
+        : `12px ${pad} 16px`,
+      borderTop: `1px solid ${border}`,
     },
     stage: {
       flex: 1,
@@ -760,21 +946,6 @@ function getStyles(c: FeedbackColors, isDark: boolean) {
       outline: `2px solid ${primary}`,
       outlineOffset: '1px',
     },
-    header: {
-      display: 'flex',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      marginBottom: '20px',
-    },
-    heading: { margin: 0, fontSize: '18px', fontWeight: 600, color: text },
-    closeBtn: {
-      background: 'none',
-      border: 'none',
-      cursor: 'pointer',
-      fontSize: '16px',
-      color: mutedText,
-      padding: '4px',
-    },
     typeRow: {
       display: 'flex',
       gap: '8px',
@@ -782,7 +953,7 @@ function getStyles(c: FeedbackColors, isDark: boolean) {
       flexWrap: 'wrap' as const,
     },
     typeBtn: {
-      padding: '6px 12px',
+      padding: touch ? '10px 14px' : '6px 12px',
       borderRadius: '6px',
       border: `1px solid ${border}`,
       background: inputBg,
@@ -846,16 +1017,9 @@ function getStyles(c: FeedbackColors, isDark: boolean) {
       backgroundColor: selected,
       fontWeight: 600,
     },
-    imageHint: {
-      fontSize: '12px',
-      color: mutedText,
-      marginTop: '6px',
-    },
-    imageRejected: {
-      fontSize: '12px',
-      color: isDark ? '#f87171' : '#dc2626',
-      marginTop: '6px',
-    },
+    imageHint: { fontSize: '12px', color: mutedText },
+    imageNote: { fontSize: '13px', color: text },
+    imageAlert: { fontSize: '13px', color: danger },
     galleryGrid: {
       display: 'flex',
       flexWrap: 'wrap' as const,
@@ -910,12 +1074,13 @@ function getStyles(c: FeedbackColors, isDark: boolean) {
       cursor: 'zoom-in',
     },
     discardBar: {
+      flex: 'none',
       display: 'flex',
       alignItems: 'center',
       gap: '10px',
       flexWrap: 'wrap' as const,
       padding: '10px 12px',
-      marginBottom: '16px',
+      margin: `0 ${pad} 12px`,
       borderRadius: '8px',
       border: `1px solid ${border}`,
       backgroundColor: inputBg,
@@ -943,8 +1108,8 @@ function getStyles(c: FeedbackColors, isDark: boolean) {
       position: 'absolute' as const,
       top: '3px',
       right: '3px',
-      width: '20px',
-      height: '20px',
+      width: touch ? '28px' : '20px',
+      height: touch ? '28px' : '20px',
       borderRadius: '50%',
       border: 'none',
       backgroundColor: 'rgba(0,0,0,0.6)',
@@ -977,31 +1142,30 @@ function getStyles(c: FeedbackColors, isDark: boolean) {
       fontWeight: 500,
       color: text,
     },
+    // No `outline` here: the browser's focus ring must stay.
     input: {
       width: '100%',
-      padding: '8px 12px',
+      padding: touch ? '10px 12px' : '8px 12px',
       borderRadius: '6px',
       border: `1px solid ${border}`,
       backgroundColor: inputBg,
       color: text,
-      fontSize: '14px',
+      fontSize: controlFont,
       fontFamily: 'inherit', // textareas default to a monospace font
       boxSizing: 'border-box' as const,
-      outline: 'none',
     },
+    // Shorthand like `input` (see typeBtnActive).
+    inputInvalid: { border: `1px solid ${danger}` },
+    fieldError: { margin: '6px 0 0', fontSize: '13px', color: danger },
     textarea: { resize: 'vertical' as const, minHeight: '80px' },
     errorText: {
-      color: '#dc2626',
+      flex: sideBySide ? '1 1 240px' : '1 1 100%',
+      margin: 0,
+      color: danger,
       fontSize: '13px',
-      marginBottom: '12px',
-    },
-    actions: {
-      display: 'flex',
-      gap: '10px',
-      alignItems: 'center',
     },
     secondaryBtn: {
-      padding: '10px 14px',
+      padding: touch ? '12px 14px' : '10px 14px',
       borderRadius: '8px',
       border: `1px solid ${border}`,
       backgroundColor: inputBg,
@@ -1011,10 +1175,23 @@ function getStyles(c: FeedbackColors, isDark: boolean) {
       cursor: 'pointer',
       whiteSpace: 'nowrap' as const,
     },
+    // Secondary button on an input-coloured surface (in the dark theme that
+    // colour is also the border's, so secondaryBtn would vanish there).
+    raisedBtn: {
+      padding: '10px 14px',
+      borderRadius: '8px',
+      border: `1px solid ${tint(mutedText, bg, 45)}`,
+      backgroundColor: bg,
+      color: text,
+      fontWeight: 600,
+      fontSize: '14px',
+      cursor: 'pointer',
+      whiteSpace: 'nowrap' as const,
+    },
     submitBtn: {
       flex: 1,
       width: '100%',
-      padding: '10px',
+      padding: touch ? '12px' : '10px',
       borderRadius: '8px',
       border: 'none',
       backgroundColor: primary,
@@ -1023,11 +1200,17 @@ function getStyles(c: FeedbackColors, isDark: boolean) {
       fontSize: '14px',
       cursor: 'pointer',
     },
+    // Next to the image there is room: a button, not a bar.
+    footerSubmit: sideBySide ? { flex: '0 0 auto', width: 'auto', minWidth: '220px' } : {},
     submitBtnDisabled: {
       opacity: 0.5,
       cursor: 'not-allowed',
     },
-    successView: { textAlign: 'center' as const, padding: '16px 0' },
+    successView: {
+      textAlign: 'center' as const,
+      padding: `8px ${pad} 24px`,
+      overflowY: 'auto' as const,
+    },
     successIcon: {
       width: '48px',
       height: '48px',

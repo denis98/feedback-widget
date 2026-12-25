@@ -82,7 +82,7 @@ widget.update({ user: { id: '42', email: 'a@b.c' } }); // e.g. after login
 widget.destroy();
 ```
 
-Or with a `<script>` tag, React included (~75 KB gzipped):
+Or with a `<script>` tag, React included (~80 KB gzipped):
 
 ```html
 <script src="https://unpkg.com/@denis98/feedback-widget/dist/feedback-widget.global.js"></script>
@@ -136,10 +136,12 @@ The instance has `open()`, `close()`, `update(options)` and `destroy()`.
 
 Tab reaches the floating button and moves straight into the type buttons; Enter
 starts. During selection, focus sits on _Whole screen_ and Escape cancels (back
-to the form if a draft exists); during the timer countdown Escape stops it. In
-the dialog the title field has focus, Tab stays inside, and Escape closes —
-after asking, when text or images would be lost. On close, focus returns to
-where it was.
+to the form if a draft exists); during the timer countdown Escape stops it,
+during a capture it skips the image. In the dialog the title field has focus
+(on small screens the dialog itself, so the image stays in view), Tab stays
+inside, and Escape closes — after asking, when text or images would be lost.
+Submitting with a required field empty moves focus to it and says what is
+missing. On close, focus returns to where it was.
 
 ## Development
 
