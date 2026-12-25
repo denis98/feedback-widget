@@ -20,7 +20,18 @@ Set `screenshot` to enable them. There are two ways an image is taken:
 Off-screen elements are scrolled into view first.
 
 **Whole page** captures everything the page scrolls through, not just the
-visible part; it is always a DOM render.
+visible part; it is always a DOM render. A page too long for one readable
+image (beyond about 13000 px at a width of 1280) is not shrunk until nothing
+can be read: the part around the current position is captured and the dialog
+says so. In the editor, an image much taller than its pane is shown at full
+width and scrolls (two fingers on touch screens, one finger draws).
+
+While a DOM render runs, a bar says so and offers _Cancel_ (or Escape): the
+form opens without the image, and the capture can be repeated, replaced by an
+upload or left out. If a capture fails, the dialog says that too. An image or
+font of the page that does not load within 5 s is left out of the screenshot.
+Marks drawn on a screenshot stay undoable while the dialog is open, also after
+looking at another image in between.
 
 ## Timer
 

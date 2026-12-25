@@ -166,6 +166,29 @@ describe('submit flow (integration)', () => {
     expect(screen.getByLabelText(/title/i)).toBeInTheDocument();
   });
 
+  test('says in the language of the form why the webhook refused the feedback', async () => {
+    server.use(http.post(WEBHOOK_URL, () => new HttpResponse(null, { status: 413 })));
+    const onError = vi.fn();
+
+    render(
+      <FeedbackProvider shadowDom={false} webhookUrl={WEBHOOK_URL} locale="de" onError={onError}>
+        <div>App</div>
+      </FeedbackProvider>,
+    );
+    const user = userEvent.setup();
+    await user.hover(screen.getByRole('button', { name: /feedback öffnen/i }));
+    await user.click(await screen.findByRole('button', { name: /feedback: fehler/i }));
+    await user.click(screen.getByRole('button', { name: /überspringen/i }));
+    await user.type(screen.getByLabelText(/titel/i), 'Zu groß');
+    await user.click(screen.getByRole('button', { name: /absenden/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Das Feedback ist zu groß zum Senden. Entferne ein Bild und versuch es noch einmal – dein Feedback bleibt erhalten.',
+    );
+    // The host still gets the technical error.
+    expect(onError.mock.calls[0]?.[0]).toMatchObject({ status: 413 });
+  });
+
   test('retries on 500 and succeeds', async () => {
     let attempts = 0;
     server.use(

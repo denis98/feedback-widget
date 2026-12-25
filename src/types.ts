@@ -132,6 +132,11 @@ export interface RetryConfig {
   baseDelay: number;
   maxDelay: number;
   backoffFactor: number;
+  /**
+   * How long one attempt may take, in ms, before it counts as failed. Not
+   * retried: the feedback is queued (or the error shown). Default: 30000.
+   */
+  timeout: number;
 }
 
 export interface ZoneRegistration {
@@ -142,6 +147,12 @@ export interface ZoneRegistration {
 }
 
 export type WidgetPhase = 'idle' | 'selecting' | 'countdown' | 'capturing' | 'form';
+
+/**
+ * Why the last capture needs a word in the dialog: it `failed` (no image), or
+ * the page was too long for one image and only `partial`ly captured.
+ */
+export type CaptureIssue = 'failed' | 'partial';
 
 /** How much capture UI the selection bar shows. */
 export type CaptureUi = 'simple' | 'expert';
@@ -317,6 +328,13 @@ export interface FeedbackContextValue {
    * (e.g. after "add image"), otherwise close.
    */
   cancelSelection: () => void;
+  /**
+   * Stop waiting for a running capture and open the form without its image.
+   * Does nothing outside the `capturing` phase.
+   */
+  cancelCapture: () => void;
+  /** Set when the last capture failed or was partial; null otherwise. */
+  captureIssue: CaptureIssue | null;
   /** The draft holds input or images that closing would discard. */
   draftDirty: boolean;
   selectedZone: ZoneInfo | null;

@@ -52,7 +52,7 @@ is required.
 | `custom`       | `{}`                           | Extra data, sent as `payload.custom`.                                                                 |
 | `diagnostics`  | `true`                         | Attach recent errors and failed requests — see [Diagnostics](delivery.md#diagnostics).                |
 | `beforeSend`   | —                              | Change or drop the payload — see [beforeSend](delivery.md#changing-the-payload).                      |
-| `retry`        | 3 retries, exponential backoff | `{ maxRetries, baseDelay, maxDelay, backoffFactor }` — see [Retry](delivery.md#retry).                |
+| `retry`        | 3 retries, exponential backoff | `{ maxRetries, baseDelay, maxDelay, backoffFactor, timeout }` — see [Retry](delivery.md#retry).       |
 | `offlineQueue` | `true`                         | Keep undeliverable feedback and send it later — see [Offline queue](delivery.md#offline-queue).       |
 | `secret`       | —                              | Sign the body — see [Signature](delivery.md#signature) for what this does and does not prove.         |
 | `onSuccess`    | —                              | Called with the webhook's response, also when a queued feedback is delivered later.                   |
@@ -234,4 +234,5 @@ The widget renders into a shadow root on a host element at the end of
 resets do not reach it. Its styles are applied through a constructable
 stylesheet, which a strict CSP allows. Pass `shadowDom={false}` to render into
 the page instead, e.g. to style it from outside or in tests that query
-`document` directly.
+`document` directly. The widget's hover and press feedback for buttons lives
+in that stylesheet, so without the shadow root it is up to your CSS.
