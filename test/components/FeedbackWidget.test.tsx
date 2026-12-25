@@ -310,13 +310,24 @@ describe('FeedbackWidget', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  test('submit button is disabled without title', async () => {
+  test('submitting without a title says so at the field and focuses it', async () => {
     const user = userEvent.setup();
-    renderWidget();
+    renderWidget({ fields: [{ name: 'severity', label: 'Severity', required: true }] });
 
     await openToForm(user);
+    await user.click(screen.getByRole('button', { name: /submit/i }));
 
-    expect(screen.getByRole('button', { name: /submit/i })).toBeDisabled();
+    const title = screen.getByLabelText(/title/i);
+    expect(title).toHaveFocus();
+    expect(title).toHaveAccessibleDescription('Please fill in “Title”.');
+    expect(screen.getByLabelText(/severity/i)).toHaveAccessibleDescription(
+      'Please fill in “Severity”.',
+    );
+
+    // Corrected: the message at that field goes away.
+    await user.type(title, 'A title');
+    expect(title).not.toHaveAccessibleDescription();
+    expect(title).not.toHaveAttribute('aria-invalid');
   });
 
   test('submit button enabled after entering title', async () => {
@@ -450,7 +461,7 @@ describe('FeedbackWidget', () => {
       await openTrigger(user);
       await user.click(screen.getByRole('button', { name: /without screenshot/i }));
       await user.type(screen.getByLabelText(/title/i), 'Keep me');
-      await user.click(screen.getAllByRole('button', { name: /add image/i })[0]!);
+      await user.click(screen.getAllByRole('button', { name: /capture screenshot/i })[0]!);
       await user.keyboard('{Escape}');
       expect(screen.getByLabelText(/title/i)).toHaveValue('Keep me');
     });

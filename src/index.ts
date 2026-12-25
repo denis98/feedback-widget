@@ -36,6 +36,7 @@ export type {
   FeedbackColors,
   SelectionMode,
   CaptureUi,
+  CaptureIssue,
   Theme,
   Position,
   ZoneInfo,

@@ -47,5 +47,7 @@ ones. All keys with comments are in [`src/i18n.ts`](../src/i18n.ts).
 
 Not covered by `messages`, because you set them yourself: labels of your own
 [types](configuration.md#feedback-types), [fields](configuration.md#form-fields)
-and [zones](configuration.md#zones). Delivery errors (e.g. `Webhook returned
-500`) and the output of `formatters` are always English.
+and [zones](configuration.md#zones). The output of `formatters` and the errors
+passed to `onError` (e.g. `Webhook returned 500`) are always English; what the
+dialog shows instead comes from `form.errorTooLarge`, `form.errorRejected` and
+`form.errorUnreachable`.

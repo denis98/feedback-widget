@@ -13,7 +13,9 @@
  *     once; the stream is kept for further shots until releaseScreenCapture().
  *     Falls back to the DOM render when unavailable or denied.
  *
- * Widget elements are hidden before capture and restored afterwards.
+ * The widget's own UI is left out of the image: skipped while cloning for the
+ * DOM render (so it stays on screen meanwhile), hidden for the one frame the
+ * Screen Capture API grabs.
  */
 
 import { domToPng } from 'modern-screenshot';
@@ -36,6 +38,11 @@ export interface ScreenshotOptions {
    * `[data-feedback-mask]` and password inputs.
    */
   mask?: string[];
+  /**
+   * Abort to give up a capture nobody waits for any more: it rejects before
+   * its next DOM render (a render that is under way cannot be interrupted).
+   */
+  signal?: AbortSignal;
 }
 
 /** A rectangle in device pixels of a captured frame. */
@@ -47,6 +54,15 @@ export interface CropRect {
 }
 
 const WIDGET_SELECTOR = '[data-feedback-widget], [data-feedback-modal]';
+
+/** Clone filter of the DOM render: everything but the widget's own UI. */
+const notWidget = (node: Node) => !(node instanceof Element && node.matches(WIDGET_SELECTOR));
+
+/**
+ * How long the DOM render waits for one image or font of the page, in ms
+ * (modern-screenshot's default is 30 s). After that the resource is left out.
+ */
+const RESOURCE_TIMEOUT = 5000;
 
 // ── Hide / restore helpers ────────────────────────────────────────────────────
 
@@ -72,6 +88,10 @@ function hideCursor(): () => void {
   return () => {
     document.documentElement.style.cursor = prev;
   };
+}
+
+function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) throw new DOMException('Capture cancelled', 'AbortError');
 }
 
 function waitForRepaint(): Promise<void> {
@@ -155,7 +175,11 @@ export const DEFAULT_MASK_SELECTOR = '[data-feedback-mask], input[type="password
  * the box are masked too. Parts hidden under an opaque element painted on top
  * (e.g. an open menu) are left out, so the mask does not black that out.
  */
-export function collectMaskRects(extra: string[] = []): ClipRect[] {
+export function collectMaskRects(
+  extra: string[] = [],
+  /** Moves or clips a rect for an image that is not the viewport; null drops it. */
+  place: (el: Element, rect: ClipRect) => ClipRect | null = (_el, rect) => rect,
+): ClipRect[] {
   const selector = [DEFAULT_MASK_SELECTOR, ...extra].join(', ');
   const out: ClipRect[] = [];
   document.querySelectorAll(selector).forEach((el) => {
@@ -173,7 +197,10 @@ export function collectMaskRects(extra: string[] = []): ClipRect[] {
     }
     if (right > left && bottom > top) {
       const rect = { x: left, y: top, width: right - left, height: bottom - top };
-      out.push(...subtractRects(rect, opaqueCoversAbove(el, rect)));
+      for (const part of subtractRects(rect, opaqueCoversAbove(el, rect))) {
+        const placed = place(el, part);
+        if (placed) out.push(placed);
+      }
     }
   });
   return out;
@@ -448,7 +475,10 @@ const PRUNE_MARGIN = 100;
  * stay in the clone as empty boxes of their original size, so the layout of
  * the visible part does not shift. Returns the clone filter and a cleanup.
  */
-export function markOffscreen(): { keep: (node: Node) => boolean; cleanup: () => void } {
+export function markOffscreen(
+  /** Bottom edge of the captured area (CSS px from the viewport's top). */
+  bottom = window.innerHeight,
+): { keep: (node: Node) => boolean; cleanup: () => void } {
   const visible = new Set<Element>();
   const all = document.body.querySelectorAll('*');
   all.forEach((el) => {
@@ -457,7 +487,7 @@ export function markOffscreen(): { keep: (node: Node) => boolean; cleanup: () =>
       (!r.width && !r.height) ||
       r.bottom < -PRUNE_MARGIN ||
       r.right < -PRUNE_MARGIN ||
-      r.top > window.innerHeight + PRUNE_MARGIN ||
+      r.top > bottom + PRUNE_MARGIN ||
       r.left > window.innerWidth + PRUNE_MARGIN
     ) {
       return;
@@ -514,18 +544,16 @@ function applyPrunedSize(clone: Node): void {
 
 // ── Method 1: modern-screenshot (default) ─────────────────────────────────────
 
-async function captureViaModernScreenshot(cursor: boolean): Promise<string> {
-  const hidden = hideWidgets();
-  const restoreCur = cursor ? null : hideCursor();
+async function captureViaModernScreenshot(signal?: AbortSignal): Promise<string> {
+  throwIfAborted(signal);
   const unmark = markScrollOffsets();
-  await waitForRepaint();
   const pruned = markOffscreen();
 
   try {
     return await domToPng(document.body, {
       scale: window.devicePixelRatio ?? 1,
       backgroundColor: pageBackground(),
-      filter: pruned.keep,
+      filter: (node) => notWidget(node) && pruned.keep(node),
       onCloneEachNode: (clone) => {
         applyPrunedSize(clone);
         applyScrollOffset(clone);
@@ -533,12 +561,11 @@ async function captureViaModernScreenshot(cursor: boolean): Promise<string> {
       width: window.innerWidth,
       height: window.innerHeight,
       style: bodyBox(),
+      timeout: RESOURCE_TIMEOUT,
     });
   } finally {
     pruned.cleanup();
     unmark();
-    restoreCur?.();
-    restoreWidgets(hidden);
   }
 }
 
@@ -725,9 +752,9 @@ async function cropDataUrl(
 }
 
 export async function captureScreenshot(options: ScreenshotOptions = {}): Promise<string> {
-  const { targetEl, cursor = false, pixelPerfect = false, mask = [] } = options;
+  const { targetEl, cursor = false, pixelPerfect = false, mask = [], signal } = options;
   // Let the UI state that triggered the capture (e.g. the "capturing…" bar)
-  // render first, so hideWidgets() catches it. Well within user activation.
+  // render first: it stays on screen during a DOM render. Well within user activation.
   await waitForRepaint();
 
   // Resolve the crop region (viewport-relative CSS px): explicit clip wins,
@@ -758,7 +785,7 @@ export async function captureScreenshot(options: ScreenshotOptions = {}): Promis
   }
 
   // Default: re-render the DOM (no permission needed).
-  const full = await captureViaModernScreenshot(cursor);
+  const full = await captureViaModernScreenshot(signal);
   return cropDataUrl(full, clip, masks);
 }
 
@@ -788,12 +815,46 @@ export function findPageScroller(): HTMLElement | null {
   return bestArea >= window.innerWidth * window.innerHeight * 0.25 ? best : null;
 }
 
-/** Browsers refuse larger canvases; long pages are scaled down to fit. */
+/** Browsers refuse canvases with a longer edge. */
 export const MAX_FULL_PAGE_EDGE = 16384;
+/** Most pixels of one image: the canvas limit of iOS Safari, and a size a webhook still takes. */
+export const MAX_FULL_PAGE_AREA = 16_777_216;
 
 /** Device-pixel scale for a page of `width`×`height` CSS px. */
 export function fullPageScale(width: number, height: number, dpr: number): number {
-  return Math.min(dpr, MAX_FULL_PAGE_EDGE / Math.max(width, height, 1));
+  return Math.min(
+    dpr,
+    MAX_FULL_PAGE_EDGE / Math.max(width, height, 1),
+    Math.sqrt(MAX_FULL_PAGE_AREA / Math.max(width * height, 1)),
+  );
+}
+
+/** Most CSS px of height that fit one image of `width` without shrinking the page below 1:1. */
+export const maxFullPageHeight = (width: number) =>
+  Math.min(MAX_FULL_PAGE_EDGE, Math.floor(MAX_FULL_PAGE_AREA / Math.max(width, 1)));
+
+/**
+ * The stretch of a scroller's content that goes into one image: all of it
+ * when it fits `maxSize`, otherwise `maxSize` CSS px around what is visible
+ * now (the top of the page while the user has not scrolled far).
+ */
+export function fullPageWindow(
+  scrollHeight: number,
+  clientHeight: number,
+  scrollTop: number,
+  maxSize: number,
+): { start: number; size: number } {
+  const size = Math.min(scrollHeight, maxSize);
+  const centred = Math.round(scrollTop + clientHeight / 2 - size / 2);
+  return { start: Math.max(0, Math.min(scrollHeight - size, centred)), size };
+}
+
+function intersectRects(a: ClipRect, b: ClipRect): ClipRect | null {
+  const x = Math.max(a.x, b.x);
+  const y = Math.max(a.y, b.y);
+  const right = Math.min(a.x + a.width, b.x + b.width);
+  const bottom = Math.min(a.y + a.height, b.y + b.height);
+  return right > x && bottom > y ? { x, y, width: right - x, height: bottom - y } : null;
 }
 
 /**
@@ -802,44 +863,62 @@ export function fullPageScale(width: number, height: number, dpr: number): numbe
  * scroller is scrolled to the top meanwhile and restored afterwards. Always a
  * DOM render (the Screen Capture API only sees the viewport). Falls back to
  * a viewport capture when nothing scrolls.
+ *
+ * A page too long for one readable image (see {@link maxFullPageHeight}) is
+ * not shrunk: the part around the current scroll position is captured instead
+ * and `onPartial` is called.
  */
 export async function captureFullPage(
-  options: Pick<ScreenshotOptions, 'cursor' | 'mask'> = {},
+  options: Pick<ScreenshotOptions, 'cursor' | 'mask' | 'signal'> & { onPartial?: () => void } = {},
 ): Promise<string> {
-  const { cursor = false, mask = [] } = options;
+  const { cursor = false, mask = [], signal } = options;
   await waitForRepaint();
+  throwIfAborted(signal);
   const scroller = findPageScroller();
-  if (!scroller) return captureScreenshot({ cursor, mask });
+  if (!scroller) return captureScreenshot({ cursor, mask, ...(signal && { signal }) });
 
   const isDoc = scroller === document.scrollingElement;
   const { scrollTop, scrollLeft } = scroller;
-  scroller.scrollTo(0, 0);
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  // What the image shows besides the scroller's content (app shell around it).
+  const around = isDoc ? 0 : vh - scroller.clientHeight;
+  const { start, size } = fullPageWindow(
+    scroller.scrollHeight,
+    scroller.clientHeight,
+    scrollTop,
+    maxFullPageHeight(vw) - around,
+  );
+  const partial = size < scroller.scrollHeight;
+  if (partial) options.onPartial?.();
+  scroller.scrollTo(0, start);
   await waitForRepaint();
   try {
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
     const rect = isDoc ? new DOMRect(0, 0, vw, vh) : scroller.getBoundingClientRect();
-    const extra = scroller.scrollHeight - scroller.clientHeight;
+    const extra = size - scroller.clientHeight;
     const scale = fullPageScale(vw, vh + extra, window.devicePixelRatio ?? 1);
     const background = pageBackground();
-    // With the scroller at the top, its content sits at its viewport position
-    // plus its offset, so these rects (beyond the viewport too) fit the image.
-    const masks = collectMaskRects(mask);
-    // Masked elements below the scroller (outside it) move down by `extra`.
-    const selector = [DEFAULT_MASK_SELECTOR, ...mask].join(', ');
-    if (!isDoc) {
-      document.querySelectorAll(selector).forEach((el) => {
-        const r = el.getBoundingClientRect();
-        if (scroller.contains(el) || el.closest(WIDGET_SELECTOR) || r.top < rect.bottom) return;
-        masks.push({ x: r.left, y: r.top + extra, width: r.width, height: r.height });
-      });
-    }
+    // The scroller's content sits at its viewport position plus its offset,
+    // so these rects (beyond the viewport too) fit the image.
+    const content = { x: rect.left, y: rect.top, width: rect.width, height: size };
+    const masks = collectMaskRects(
+      mask,
+      isDoc
+        ? undefined
+        : (el, r) => {
+            // Inside the scroller: only what is in the captured stretch.
+            if (scroller.contains(el)) return intersectRects(r, content);
+            // Below it: moved down along with that part of the page.
+            return r.y >= rect.bottom ? { ...r, y: r.y + extra } : r;
+          },
+    );
 
-    const base = isDoc ? null : await loadImage(await captureViaModernScreenshot(cursor));
+    const base = isDoc ? null : await loadImage(await captureViaModernScreenshot(signal));
 
-    const hidden = hideWidgets();
-    const restoreCur = cursor ? null : hideCursor();
+    throwIfAborted(signal);
     const unmark = markScrollOffsets();
+    // Only worth it when most of the page is left out anyway.
+    const pruned = partial ? markOffscreen(vh + extra) : null;
     let long: HTMLImageElement;
     try {
       long = await loadImage(
@@ -847,20 +926,24 @@ export async function captureFullPage(
           scale,
           backgroundColor: background,
           width: rect.width,
-          height: scroller.scrollHeight,
+          height: size,
           style: { overflow: 'visible', maxHeight: 'none', ...(isDoc && bodyBox()) },
-          onCloneEachNode: applyScrollOffset,
+          filter: (node) => notWidget(node) && (!pruned || pruned.keep(node)),
+          onCloneEachNode: (clone) => {
+            applyPrunedSize(clone);
+            applyScrollOffset(clone);
+          },
+          timeout: RESOURCE_TIMEOUT,
         }),
       );
     } finally {
+      pruned?.cleanup();
       unmark();
-      restoreCur?.();
-      restoreWidgets(hidden);
     }
 
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(vw * scale);
-    canvas.height = Math.round((isDoc ? scroller.scrollHeight : vh + extra) * scale);
+    canvas.height = Math.round((isDoc ? size : vh + extra) * scale);
     const ctx = canvas.getContext('2d');
     // No canvas → no way to mask: fail rather than leak masked content.
     if (!ctx) throw new Error('No 2d context');
