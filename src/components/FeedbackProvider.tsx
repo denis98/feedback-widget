@@ -1,9 +1,11 @@
 import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import type { ReactNode } from 'react';
-import { FeedbackCtx } from '../context/FeedbackContext.js';
+import { EditsCtx, FeedbackCtx } from '../context/FeedbackContext.js';
+import type { ScreenshotEdit } from './ScreenshotAnnotator.js';
 import type {
   FeedbackProviderConfig,
   FeedbackContextValue,
+  CaptureIssue,
   ResolvedConfig,
   ZoneRegistration,
   ZoneInfo,
@@ -32,13 +34,18 @@ interface FeedbackProviderProps extends FeedbackProviderConfig {
   children: ReactNode;
 }
 
+// Shared instances: a fresh `{}` / `[]` per render would defeat every memo below.
+const NO_CUSTOM: Record<string, unknown> = {};
+const NO_FIELDS: FeedbackField[] = [];
+const DEFAULT_TYPES: FeedbackType[] = ['bug', 'feature', 'general'];
+
 export function FeedbackProvider({
   children,
   webhookUrl,
   projectId = 'default',
   user = null,
-  custom = {},
-  types = ['bug', 'feature', 'general'],
+  custom = NO_CUSTOM,
+  types = DEFAULT_TYPES,
   retry,
   selectionMode = 'hybrid',
   autoDiscovery = true,
@@ -47,7 +54,7 @@ export function FeedbackProvider({
   mask,
   captureUi = 'simple',
   collectContact = false,
-  fields = [],
+  fields = NO_FIELDS,
   position = 'bottom-right',
   theme = 'auto',
   colors,
@@ -99,7 +106,9 @@ export function FeedbackProvider({
       if (document.visibilityState === 'hidden') return;
       flushQueue(
         webhookUrl,
-        (p) => submitWithRetry(p, webhookUrl, { maxRetries: 0 }, undefined, secret),
+        // Nobody is waiting here: give a slow upload more time than the form does.
+        (p) =>
+          submitWithRetry(p, webhookUrl, { maxRetries: 0, timeout: 120000 }, undefined, secret),
         (r) => callbacks.current.onSuccess?.(r),
         (e) => callbacks.current.onError?.(e),
       ).catch((err: unknown) => console.warn('[feedback-widget] Offline queue failed:', err));
@@ -193,6 +202,34 @@ export function FeedbackProvider({
     return startAutoDiscovery(document, registerFound, unregisterZone);
   }, [autoDiscovery, unregisterZone]);
 
+  // What the dialog has to say about the last capture.
+  const [captureIssue, setCaptureIssue] = useState<CaptureIssue | null>(null);
+  // The capture under way. Aborted when cancelled: whatever it still delivers is dropped.
+  const capture = useRef<AbortController | null>(null);
+
+  // Takes an image, appends it and opens the form.
+  const runCapture = useCallback(
+    async (take: (signal: AbortSignal, onPartial: () => void) => Promise<string>) => {
+      capture.current?.abort();
+      const { signal } = (capture.current = new AbortController());
+      let issue: CaptureIssue | null = null;
+      setCaptureIssue(null);
+      setPhase('capturing');
+      try {
+        const data = await take(signal, () => (issue = 'partial'));
+        if (signal.aborted) return;
+        setScreenshots((prev) => [...prev, data]);
+      } catch (err) {
+        if (signal.aborted) return;
+        console.warn('[feedback-widget] Screenshot failed:', err);
+        issue = 'failed';
+      }
+      setCaptureIssue(issue);
+      setPhase('form');
+    },
+    [],
+  );
+
   // Captures a screenshot for the given selection (or full page) and appends it,
   // then opens the form. Invoked from click handlers so getDisplayMedia keeps
   // its required user activation.
@@ -206,42 +243,33 @@ export function FeedbackProvider({
         return;
       }
 
-      setPhase('capturing');
-      try {
+      await runCapture((signal) => {
         // A clip (free region) takes priority over resolving the zone's element.
         const targetEl = clip
           ? undefined
           : effectiveZone
             ? resolveTargetElement(effectiveZone.id, effectiveZone.cssPath, zonesRef.current)
             : undefined;
-        const data = await captureScreenshot({
+        return captureScreenshot({
           ...(clip !== undefined && { clip }),
           ...(targetEl !== undefined && { targetEl }),
           cursor: screenshotCursor,
           pixelPerfect,
           ...(mask && { mask }),
+          signal,
         });
-        setScreenshots((prev) => [...prev, data]);
-      } catch (err) {
-        console.warn('[feedback-widget] Screenshot failed:', err);
-      }
-      setPhase('form');
+      });
     },
-    [selectedZone, screenshot, screenshotCursor, pixelPerfect, mask],
+    [selectedZone, screenshot, screenshotCursor, pixelPerfect, mask, runCapture],
   );
 
   // Whole page, beyond the viewport (DOM render; the share prompt is not needed).
   const captureWholePage = useCallback(async () => {
     setSelectedZone(null);
-    setPhase('capturing');
-    try {
-      const data = await captureFullPage({ cursor: screenshotCursor, ...(mask && { mask }) });
-      setScreenshots((prev) => [...prev, data]);
-    } catch (err) {
-      console.warn('[feedback-widget] Screenshot failed:', err);
-    }
-    setPhase('form');
-  }, [screenshotCursor, mask]);
+    await runCapture((signal, onPartial) =>
+      captureFullPage({ cursor: screenshotCursor, ...(mask && { mask }), signal, onPartial }),
+    );
+  }, [screenshotCursor, mask, runCapture]);
 
   const openWidget = useCallback(() => {
     // Capture the page URL (and diagnostics) at the start of the feedback
@@ -279,15 +307,19 @@ export function FeedbackProvider({
     setPhase('countdown');
   }, [beginSession, pixelPerfect, screenshotCursor, timerSeconds]);
 
+  // Read through a ref: as a dependency, a re-render of the host with e.g. an
+  // inline `mask` array would restart the running second over and over.
+  const confirmRef = useRef(confirmSelection);
+  confirmRef.current = confirmSelection;
   useEffect(() => {
     if (phase !== 'countdown') return;
     if (countdown <= 0) {
-      void confirmSelection(null);
+      void confirmRef.current(null);
       return;
     }
     const t = setTimeout(() => setCountdown((n) => n - 1), 1000);
     return () => clearTimeout(t);
-  }, [phase, countdown, confirmSelection]);
+  }, [phase, countdown]);
 
   // "Add image": keep the draft + collected screenshots, go capture another.
   const addAnotherScreenshot = useCallback(() => {
@@ -310,15 +342,22 @@ export function FeedbackProvider({
     setScreenshots((prev) => prev.map((s, i) => (i === index ? dataUrl : s)));
   }, []);
 
+  // Changing the images by hand also settles what was said about the last capture.
   const removeScreenshotAt = useCallback((index: number) => {
     setScreenshots((prev) => prev.filter((_, i) => i !== index));
+    setCaptureIssue(null);
   }, []);
 
   const addScreenshot = useCallback((dataUrl: string) => {
     setScreenshots((prev) => [...prev, dataUrl]);
+    setCaptureIssue(null);
   }, []);
 
+  // Marks drawn on the screenshots, so they stay undoable (see ScreenshotAnnotator).
+  const edits = useRef(new Map<string, ScreenshotEdit>()).current;
+
   const closeWidget = useCallback(() => {
+    capture.current?.abort();
     setPhase('idle');
     setSelectedZone(null);
     setDraftTitle('');
@@ -326,6 +365,16 @@ export function FeedbackProvider({
     setEditedFields({});
     setDraftType(null);
     setScreenshots([]);
+    setCaptureIssue(null);
+    edits.clear();
+  }, [edits]);
+
+  // Stops waiting for a capture: on to the form, where it can be tried again,
+  // replaced by an upload or left out.
+  const cancelCapture = useCallback(() => {
+    if (phaseRef.current !== 'capturing') return;
+    capture.current?.abort();
+    setPhase('form');
   }, []);
 
   const draftDirty =
@@ -451,6 +500,8 @@ export function FeedbackProvider({
       skipSelection,
       closeWidget,
       cancelSelection,
+      cancelCapture,
+      captureIssue,
       draftDirty,
       selectedZone,
       setSelectedZone,
@@ -489,6 +540,8 @@ export function FeedbackProvider({
       skipSelection,
       closeWidget,
       cancelSelection,
+      cancelCapture,
+      captureIssue,
       draftDirty,
       selectedZone,
       pageUrl,
@@ -515,7 +568,9 @@ export function FeedbackProvider({
   return (
     <FeedbackCtx.Provider value={value}>
       {children}
-      {shadowDom ? <ShadowHost>{widget}</ShadowHost> : widget}
+      <EditsCtx.Provider value={edits}>
+        {shadowDom ? <ShadowHost dark={dark}>{widget}</ShadowHost> : widget}
+      </EditsCtx.Provider>
     </FeedbackCtx.Provider>
   );
 }

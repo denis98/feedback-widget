@@ -1,4 +1,5 @@
 import '@testing-library/jest-dom';
+import { transferableAbortController } from 'node:util';
 import { vi } from 'vitest';
 
 // Mock crypto.randomUUID for jsdom
@@ -16,6 +17,12 @@ Object.defineProperty(globalThis, 'crypto', {
   },
   writable: true,
 });
+
+// jsdom brings its own AbortController, whose signal Node's fetch (and so msw)
+// rejects ("Expected signal to be an instance of AbortSignal"). Use Node's.
+const NativeAbortController = transferableAbortController().constructor as typeof AbortController;
+globalThis.AbortController = NativeAbortController;
+globalThis.AbortSignal = new NativeAbortController().signal.constructor as typeof AbortSignal;
 
 // Mock window.matchMedia
 Object.defineProperty(window, 'matchMedia', {

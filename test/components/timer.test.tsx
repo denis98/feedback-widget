@@ -54,6 +54,25 @@ describe('capture timer', () => {
     expect(await screen.findByRole('button', { name: /show screenshot 1/i })).toBeInTheDocument();
   });
 
+  test('keeps counting while the host app re-renders with new prop objects', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const app = (n: number) => (
+      <FeedbackProvider shadowDom={false} webhookUrl="http://test/webhook" screenshot mask={['.x']}>
+        <div>App {n}</div>
+      </FeedbackProvider>
+    );
+    const { rerender } = render(app(0));
+    await openSelection(user);
+    await user.click(screen.getByRole('button', { name: /with timer \(3 s\)/i }));
+
+    // An inline `mask` array is a new one on every render of the host.
+    for (let n = 1; n <= 8; n++) {
+      await act(() => vi.advanceTimersByTimeAsync(400));
+      rerender(app(n));
+    }
+    expect(await screen.findByRole('button', { name: /show screenshot 1/i })).toBeInTheDocument();
+  });
+
   test('Escape during the countdown returns to the selection bar', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderWidget();

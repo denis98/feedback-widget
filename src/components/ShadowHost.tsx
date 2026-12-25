@@ -20,6 +20,13 @@ const CSS = `
   -webkit-font-smoothing: antialiased;
 }
 button, input, select, textarea { font-family: inherit; }
+/* Inline styles cannot express states: hover and press feedback for every button. */
+@media (hover: hover) {
+  button:not(:disabled):hover { filter: brightness(0.93); }
+  .fw-dark button:not(:disabled):hover { filter: brightness(1.15); }
+}
+button:not(:disabled):active { filter: brightness(0.86); }
+.fw-dark button:not(:disabled):active { filter: brightness(1.28); }
 `;
 
 function applyStyles(shadow: ShadowRoot): void {
@@ -36,8 +43,11 @@ function applyStyles(shadow: ShadowRoot): void {
   }
 }
 
-export function ShadowHost({ children }: { children: ReactNode }) {
+export function ShadowHost({ children, dark }: { children: ReactNode; dark: boolean }) {
   const [mount, setMount] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    mount?.classList.toggle('fw-dark', dark);
+  }, [mount, dark]);
 
   useEffect(() => {
     const host = document.createElement('div');
